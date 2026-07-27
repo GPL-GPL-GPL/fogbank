@@ -39,6 +39,10 @@ public:
     // delay becomes max(0, driveOversamplerLatency - subPathLatency).
     void setSubPathLatencySamples (float samples) { subLatency = samples; }
 
+    // Smoothed voice frequency (per chunk): centres the keytracked AIR
+    // band-pass shimmer layer so the noise belongs to the note.
+    void setVoiceFrequency (float hz) { voiceFreqTarget = juce::jlimit (20.0f, 4000.0f, hz); }
+
     // Consumes both lane buffers; the summed + mastered result replaces the
     // contents of topStereo (channels 0/1).
     void process (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<float>& topStereo,
@@ -100,6 +104,11 @@ private:
     float airLp[2] {};                  // 1st-order 6 kHz shelf splitter
     float airLpCoef = 0.5f;
     Biq   airNoiseHp[2];                // 2nd-order HP 4 kHz on the shimmer
+    // Keytracked shimmer layer: TPT SVF band-pass at 8x the voice frequency
+    // (clamped 2..12 kHz), Q ~1.2; mixed 60% against 40% of the HP layer.
+    float airBpG = 0.3f, airBpA1 = 1.0f;
+    float airBpS1[2] {}, airBpS2[2] {};
+    float voiceFreqSm = 110.0f, voiceFreqTarget = 110.0f;
     float airGateSm = 0.0f, airGateTarget = 0.0f;
     float airNoiseAmt = 0.0f;
     bool  airOn = false;

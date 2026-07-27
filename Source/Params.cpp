@@ -36,6 +36,7 @@ static juce::String hzText (float v)
 static juce::String pctText (float v)   { return juce::String ((int) std::round (v)) + " %"; }        // 0..100
 static juce::String pct01Text (float v) { return juce::String ((int) std::round (v * 100.0f)) + " %"; } // 0..1
 static juce::String dbText (float v)    { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; }
+static juce::String dbInfText (float v) { return v <= -59.95f ? juce::String ("-inf dB") : dbText (v); }
 static juce::String centsText (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " ct"; }
 static juce::String semisText (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; }
 
@@ -126,7 +127,14 @@ void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     add (std::make_unique<APF> (pid (id::vibRate), "Vibrato Rate", logRange (0.1f, 8.0f, 4.0f), 4.5f, fmt (hzText)));
     add (std::make_unique<APF> (pid (id::vibDepth), "Vibrato Depth", juce::NormalisableRange<float> (0.0f, 50.0f), 0.0f, fmt (centsText)));
 
-    add (std::make_unique<APF> (pid (id::fxDrive), "Saturation", juce::NormalisableRange<float> (0.0f, 24.0f), 4.0f, fmt (dbText)));
+    // Audible-taper skews (owner feel pass): most of the knob travel lives in
+    // the musically useful region. NB: skew changes remap normalized values —
+    // acceptable pre-release, no shipped automation exists.
+    {
+        juce::NormalisableRange<float> driveRange (0.0f, 24.0f);
+        driveRange.setSkewForCentre (8.0f);
+        add (std::make_unique<APF> (pid (id::fxDrive), "Saturation", driveRange, 4.0f, fmt (dbText)));
+    }
     add (std::make_unique<APF> (pid (id::choRate), "Chorus Rate", logRange (0.05f, 2.0f, 0.5f), 0.4f, fmt (hzText)));
     add (std::make_unique<APF> (pid (id::choDepth), "Chorus Depth", juce::NormalisableRange<float> (0.0f, 100.0f), 45.0f, fmt (pctText)));
     add (std::make_unique<APF> (pid (id::choMix), "Chorus Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 30.0f, fmt (pctText)));
@@ -134,7 +142,11 @@ void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     add (std::make_unique<APF> (pid (id::revSize), "Reverb Size", juce::NormalisableRange<float> (0.0f, 100.0f), 65.0f, fmt (pctText)));
     add (std::make_unique<APF> (pid (id::revDamp), "Reverb Damp", juce::NormalisableRange<float> (0.0f, 100.0f), 50.0f, fmt (pctText)));
     add (std::make_unique<APF> (pid (id::revMix), "Reverb Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 25.0f, fmt (pctText)));
-    add (std::make_unique<APF> (pid (id::outGain), "Output", juce::NormalisableRange<float> (-60.0f, 12.0f), -6.0f, fmt (dbText)));
+    {
+        juce::NormalisableRange<float> outRange (-60.0f, 12.0f);
+        outRange.setSkewForCentre (-9.0f);   // audio taper; bottom = "-inf dB"
+        add (std::make_unique<APF> (pid (id::outGain), "Output", outRange, -6.0f, fmt (dbInfText)));
+    }
 
     const std::pair<const char*, float> macros[] = {
         { id::macHollow, 0.15f }, { id::macBloom, 0.2f }, { id::macSpread, 0.3f },

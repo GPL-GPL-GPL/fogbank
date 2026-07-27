@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 #include "SubOsc.h"
+#include "RumbleComb.h"
 #include "WTOsc.h"
 #include "WavetableBank.h"
 #include "TransientGen.h"
@@ -56,6 +57,10 @@ public:
     // subtracts it from the sub-lane alignment delay (audit fix 10).
     float subPathLatency() const noexcept { return sub.getLatencySamples(); }
 
+    // Smoothed voice frequency (drop/glide included) — feeds the FX chain's
+    // keytracked AIR band-pass.
+    float currentFrequency() const noexcept { return lastFreq; }
+
     // Adds into both lane buffers; subMono uses channel 0 only.
     void render (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<float>& topStereo,
                  int startSample, int numSamples);
@@ -86,6 +91,7 @@ private:
     const UndertowSnapshot* snap = nullptr;
 
     SubOsc sub;
+    RumbleComb rumble;
     WTOsc wt[maxUnison];
     TransientGen click;
     fog::ExpADSR subEnv, topEnv, modEnv;

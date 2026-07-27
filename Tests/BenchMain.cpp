@@ -386,7 +386,10 @@ struct BiqLp
 
 static void benchSubNull()
 {
-    // ---- A: sub-only must be perfectly mono (L == R, bit-identical) --------
+    // ---- A: sub-only must be perfectly mono (L == R, bit-identical), both
+    // with the rumble comb off and slammed to 100 % (the comb is mono and
+    // lives inside the sub lane — it must never decorrelate).
+    for (const float rumblePct : { 0.0f, 100.0f })
     {
         FogbankProcessor proc;
         proc.presets.applyPreset ("bass", 0);
@@ -397,6 +400,7 @@ static void benchSubNull()
         setParam (proc, b::topLevel, 0.0f);
         setParam (proc, b::clickLevel, 0.0f);
         setParam (proc, b::dropAmt, 0.0f);
+        setParam (proc, b::rumble, rumblePct);
         proc.prepareToPlay (kFs, kBlock);
 
         std::vector<float> l, r;
@@ -404,16 +408,19 @@ static void benchSubNull()
             { 0, juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100) },
             { (int) (1.5 * kFs), juce::MidiMessage::noteOff (1, 36) } };
         check (renderAudio (proc, (int) (2.0 * kFs), std::move (ev), l, r),
-               "sub null render non-finite");
+               "sub null render non-finite (rumble " + juce::String (rumblePct, 0) + ")");
 
         const bool identical = std::memcmp (l.data(), r.data(), l.size() * sizeof (float)) == 0;
         float peak = 0.0f;
         for (float v : l)
             peak = juce::jmax (peak, std::abs (v));
-        std::cout << "[subnull] sub-only: L==R bit-identical: " << (identical ? "yes" : "NO")
+        std::cout << "[subnull] sub-only (rumble " << juce::String (rumblePct, 0)
+                  << " %): L==R bit-identical: " << (identical ? "yes" : "NO")
                   << ", peak " << juce::String (peak, 3) << "\n";
-        check (identical, "sub-only render is not bit-identical L/R");
-        check (peak > 1.0e-3f, "sub-only render is silent");
+        check (identical, "sub-only render is not bit-identical L/R (rumble "
+                              + juce::String (rumblePct, 0) + ")");
+        check (peak > 1.0e-3f, "sub-only render is silent (rumble "
+                                   + juce::String (rumblePct, 0) + ")");
     }
 
     // ---- B: wide driven top: side energy below 250 Hz < -50 dB rel mid -----

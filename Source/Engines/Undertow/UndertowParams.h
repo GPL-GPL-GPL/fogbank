@@ -44,6 +44,9 @@ namespace id
     inline constexpr auto lfo1Pitch = "bass_lfo1_pitch_amt";
     inline constexpr auto lfo2Drive = "bass_lfo2_drive_amt"; inline constexpr auto lfo2Width = "bass_lfo2_width_amt";
     inline constexpr auto lfo2Sub = "bass_lfo2_sub_amt";
+    // Appended post-freeze (owner feel pass); registered at the END of
+    // addParameters — existing param order is never disturbed.
+    inline constexpr auto lfo2Air = "bass_lfo2_air_amt";
     // FX (12)
     inline constexpr auto driveDb = "bass_drive_db"; inline constexpr auto driveMode = "bass_drive_mode";
     inline constexpr auto choAmt = "bass_cho_amt";
@@ -56,6 +59,8 @@ namespace id
     inline constexpr auto macWeight = "bass_mac_weight"; inline constexpr auto macMorph = "bass_mac_morph";
     inline constexpr auto macCrunch = "bass_mac_crunch"; inline constexpr auto macAir = "bass_mac_air";
     inline constexpr auto macSpace = "bass_mac_space"; inline constexpr auto macSlide = "bass_mac_slide";
+    // RUMBLE (appended post-freeze, owner feel pass)
+    inline constexpr auto rumble = "bass_rumble";
 }
 
 // Registers all Undertow parameters (58) + its two LFO slots. Part of the

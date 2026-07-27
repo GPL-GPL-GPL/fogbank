@@ -18,14 +18,21 @@ void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     // ---- SUB ----
     add (std::make_unique<APF> (pid (id::subLevel), "Sub Level", lvl(), 0.85f, fmt (pct01Text)));
     add (std::make_unique<APF> (pid (id::subHarm), "Sub Harmonics", juce::NormalisableRange<float> (0.0f, 100.0f), 15.0f, fmt (pctText)));
-    add (std::make_unique<APF> (pid (id::subDrive), "Sub Drive", juce::NormalisableRange<float> (0.0f, 24.0f), 3.0f, fmt (dbText)));
+    // Audible tapers (owner feel pass): skew centres put most knob travel in
+    // the useful region. NB: skew changes remap normalized values — accepted
+    // pre-release, no shipped automation exists.
+    {
+        juce::NormalisableRange<float> r (0.0f, 24.0f);
+        r.setSkewForCentre (8.0f);
+        add (std::make_unique<APF> (pid (id::subDrive), "Sub Drive", r, 3.0f, fmt (dbText)));
+    }
     add (std::make_unique<APF> (pid (id::subA), "Sub Attack", logRange (1.0f, 500.0f, 20.0f), 4.0f, fmt (msText)));
     add (std::make_unique<APF> (pid (id::subD), "Sub Decay", logRange (10.0f, 20000.0f, 400.0f), 800.0f, fmt (msText)));
     add (std::make_unique<APF> (pid (id::subS), "Sub Sustain", juce::NormalisableRange<float> (0.0f, 1.0f), 0.85f, fmt (pct01Text)));
     add (std::make_unique<APF> (pid (id::subR), "Sub Release", logRange (5.0f, 5000.0f, 200.0f), 120.0f, fmt (msText)));
 
     // ---- SPLIT / CLICK ----
-    add (std::make_unique<APF> (pid (id::split), "Split Freq", logRange (80.0f, 250.0f, 120.0f), 110.0f, fmt (hzText)));
+    add (std::make_unique<APF> (pid (id::split), "Split Freq", logRange (60.0f, 250.0f, 120.0f), 110.0f, fmt (hzText)));
     add (std::make_unique<APF> (pid (id::clickLevel), "Click", lvl(), 0.25f, fmt (pct01Text)));
     add (std::make_unique<APF> (pid (id::clickTone), "Click Tone", logRange (400.0f, 8000.0f, 2000.0f), 2000.0f, fmt (hzText)));
     add (std::make_unique<APF> (pid (id::clickDecay), "Click Decay", juce::NormalisableRange<float> (2.0f, 40.0f), 9.0f, fmt (msText)));
@@ -73,7 +80,11 @@ void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     lfo::addDepthParam (layout, id::lfo2Sub,    "LFO2 > Sub Duck");
 
     // ---- FX ----
-    add (std::make_unique<APF> (pid (id::driveDb), "Crunch", juce::NormalisableRange<float> (0.0f, 36.0f), 6.0f, fmt (dbText)));
+    {
+        juce::NormalisableRange<float> r (0.0f, 36.0f);
+        r.setSkewForCentre (12.0f);
+        add (std::make_unique<APF> (pid (id::driveDb), "Crunch", r, 6.0f, fmt (dbText)));
+    }
     add (std::make_unique<APC> (pid (id::driveMode), "Character", juce::StringArray { "Soft", "Clip", "Fold" }, 0));
     add (std::make_unique<APF> (pid (id::choAmt), "Ensemble", juce::NormalisableRange<float> (0.0f, 100.0f), 15.0f, fmt (pctText)));
     add (std::make_unique<APC> (pid (id::dlyTime), "Delay Time",
@@ -85,7 +96,11 @@ void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     add (std::make_unique<APF> (pid (id::airShelf), "Air Shelf", juce::NormalisableRange<float> (0.0f, 12.0f), 2.5f, fmt (dbText)));
     add (std::make_unique<APF> (pid (id::airNoise), "Air Noise", juce::NormalisableRange<float> (0.0f, 100.0f), 8.0f, fmt (pctText)));
     add (std::make_unique<APF> (pid (id::width), "Width", juce::NormalisableRange<float> (0.0f, 150.0f), 100.0f, fmt (pctText)));
-    add (std::make_unique<APF> (pid (id::outGain), "Output", juce::NormalisableRange<float> (-60.0f, 12.0f), -3.0f, fmt (dbText)));
+    {
+        juce::NormalisableRange<float> r (-60.0f, 12.0f);
+        r.setSkewForCentre (-9.0f);   // audio taper; bottom reads "-inf dB"
+        add (std::make_unique<APF> (pid (id::outGain), "Output", r, -3.0f, fmt (dbInfText)));
+    }
 
     // ---- MACROS ----
     struct M { const char* pid_; const char* name; float def; };
@@ -101,6 +116,13 @@ void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
     // ---- LFO slots ----
     lfo::addSlotParams (layout, "bass_lfo1");
     lfo::addSlotParams (layout, "bass_lfo2");
+
+    // ---- post-freeze additions (owner feel pass) ----------------------------
+    // Appended at the END only: the frozen manifest's existing order is never
+    // disturbed.
+    lfo::addDepthParam (layout, id::lfo2Air, "LFO2 > Air");
+    add (std::make_unique<APF> (pid (id::rumble), "Rumble",
+                                juce::NormalisableRange<float> (0.0f, 100.0f), 12.0f, fmt (pctText)));
 }
 
 } // namespace bass

@@ -31,8 +31,9 @@ static bool runCase (FogbankProcessor& proc, const juce::String& engineId, int p
             setMax (id::macHollow);
         else
         {
-            setMax (bass::id::macWeight);
+            setMax (bass::id::macWeight);    // now also pushes rumble >= 0.55
             setMax (bass::id::macCrunch);
+            setMax (bass::id::rumble);       // rumble comb at 100 %
         }
     }
 

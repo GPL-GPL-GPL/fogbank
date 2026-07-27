@@ -72,7 +72,7 @@ private:
     lfo::LfoShapeStore* lfoStore = nullptr;
     std::array<lfo::LfoPlayer, 2> players;
     std::atomic<float> *d1Morph {}, *d1Cutoff {}, *d1Pitch {},
-                       *d2Drive {}, *d2Width {}, *d2Sub {};
+                       *d2Drive {}, *d2Width {}, *d2Sub {}, *d2Air {};
 };
 
 } // namespace bass

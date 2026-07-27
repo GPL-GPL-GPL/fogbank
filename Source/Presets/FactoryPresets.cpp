@@ -131,13 +131,15 @@ const std::vector<FactoryPreset>& factoryPresets()
 
         { "bass", "Init Deep Clean", {
             { b::topLevel, 0.15f }, { b::uniCount, 0.0f },
-            { b::airShelf, 0.0f }, { b::airNoise, 0.0f } } },
+            { b::airShelf, 0.0f }, { b::airNoise, 0.0f },
+            { b::rumble, 0.0f } } },
 
         { "bass", "808 Knock", {
             { b::dropAmt, 24.0f }, { b::dropTime, 55.0f },
             { b::subD, 1600.0f }, { b::subS, 0.0f },
             { b::clickLevel, 0.5f }, { b::clickTone, 3000.0f },
             { b::trigMode, 0.0f },                      // Retrig
+            { b::rumble, 35.0f },
             { b::macWeight, 0.6f } } },
 
         { "bass", "Reese Wide", {
@@ -167,7 +169,8 @@ const std::vector<FactoryPreset>& factoryPresets()
         { "bass", "Cathedral Sub", {
             { b::subD, 900.0f }, { b::subS, 0.8f },
             { b::ampA, 900.0f },                        // top blooms while sub stays tight
-            { b::revMix, 25.0f }, { b::revSize, 70.0f }, { b::airShelf, 8.0f } } },
+            { b::revMix, 25.0f }, { b::revSize, 70.0f }, { b::airShelf, 8.0f },
+            { b::rumble, 30.0f } } },
 
         { "bass", "Lazy Slider", {
             { b::macSlide, 0.8f }, { b::glide, 200.0f },
@@ -177,7 +180,8 @@ const std::vector<FactoryPreset>& factoryPresets()
         { "bass", "Neuro Growl", {
             { b::lfo1Morph, 70.0f }, { b::lfo1Cutoff, 60.0f },
             { b::driveDb, 16.0f }, { b::driveMode, 2.0f },  // Fold
-            { b::width, 110.0f }, { b::subLevel, 0.9f } } },
+            { b::width, 110.0f }, { b::subLevel, 0.9f },
+            { b::rumble, 25.0f } } },
 
         { "bass", "Mariana", {
             { b::topTable, 0.0f }, { b::topMorph, 0.15f },  // Glass
@@ -185,6 +189,7 @@ const std::vector<FactoryPreset>& factoryPresets()
             { b::uniCount, 1.0f },                      // 2 voices
             { b::dlyMix, 30.0f }, { b::dlyTime, 1.0f },     // 1/16
             { b::revMix, 12.0f },
+            { b::rumble, 40.0f },
             { b::macWeight, 0.5f }, { b::macAir, 0.3f } } },
     };
     return presets;

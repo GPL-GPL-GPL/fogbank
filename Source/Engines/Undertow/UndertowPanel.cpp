@@ -52,10 +52,15 @@ public:
         const D dests2[] = {
             { id::lfo2Drive, "Drive", "Modulates the crunch drive (up to \xc2\xb1""12 dB) — breathing distortion intensity." },
             { id::lfo2Width, "Width", "Modulates the stereo width of the TOP lane (up to \xc2\xb1""60 %). The sub stays mono." },
-            { id::lfo2Sub, "Sub Duck", "Ducks the sub level up to \xe2\x88\x92""18 dB — sidechain-style pumping from a drawn shape." } };
-        for (auto& d : (localSlot == 0 ? dests1 : dests2))
+            { id::lfo2Sub, "Sub Duck", "Ducks the sub level up to \xe2\x88\x92""18 dB — sidechain-style pumping from a drawn shape." },
+            { id::lfo2Air, "Air", "Modulates the AIR shimmer amount over its full range — draw breathing, gusting texture "
+                                  "instead of constant noise." } };
+        const D* dests = localSlot == 0 ? dests1 : dests2;
+        const int numDests = localSlot == 0 ? (int) std::size (dests1) : (int) std::size (dests2);
+        for (int i = 0; i < numDests; ++i)
         {
-            auto k = std::make_unique<fog::Knob> (proc.apvts, d.paramId, d.name, d.tip, false);
+            auto k = std::make_unique<fog::Knob> (proc.apvts, dests[i].paramId, dests[i].name,
+                                                  dests[i].tip, false);
             addAndMakeVisible (*k);
             depths.push_back (std::move (k));
         }
@@ -82,7 +87,7 @@ public:
         div->setBounds (c.getX() + 186, rowY + 6, 92, 58);
         mode->setBounds (c.getX() + 282, rowY + 6, 110, 58);
         for (int i = 0; i < (int) depths.size(); ++i)
-            depths[(size_t) i]->setBounds (c.getX() + 460 + i * 78, rowY, 64, 78);
+            depths[(size_t) i]->setBounds (c.getX() + 452 + i * 72, rowY, 64, 78);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -141,6 +146,9 @@ UndertowPanel::UndertowPanel (fog::FogbankProcessor& p) : proc (p)
     addKnob (subDrive, id::subDrive, "Drive",
         "Asymmetric soft saturation on the sub (2x oversampled, DC-compensated). Adds even-harmonic "
         "warmth and density; loudness is auto-compensated.");
+    addKnob (rumble, id::rumble, "Rumble",
+        "Key-tracked resonator tuned an octave below the note (negative feedback = hollow). "
+        "Deep rolling rumble that moves with what you play. WEIGHT pushes this too.");
     addKnob (subA, id::subA, "A", "Sub envelope attack. Keep short (a few ms) for punch.");
     addKnob (subD, id::subD, "D", "Sub envelope decay toward its sustain level.");
     addKnob (subS, id::subS, "S", "Sub envelope sustain level while the key is held.");
@@ -328,6 +336,7 @@ void UndertowPanel::layout()
     subLevel->setBounds (24, 224, 68, 84);
     subHarm->setBounds (96, 224, 68, 84);
     subDrive->setBounds (168, 224, 68, 84);
+    rumble->setBounds (240, 224, 68, 84);
     addCaption ("ENVELOPE", 24, 316, 80);
     {
         fog::Knob* env[] = { subA.get(), subD.get(), subS.get(), subR.get() };

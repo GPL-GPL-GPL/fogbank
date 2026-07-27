@@ -32,6 +32,8 @@ inline juce::String hzText (float v)
 inline juce::String pctText (float v)   { return juce::String ((int) std::round (v)) + " %"; }
 inline juce::String pct01Text (float v) { return juce::String ((int) std::round (v * 100.0f)) + " %"; }
 inline juce::String dbText (float v)    { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; }
+// For -60..+12 output gains: the range bottom reads as true silence.
+inline juce::String dbInfText (float v) { return v <= -59.95f ? juce::String ("-inf dB") : dbText (v); }
 inline juce::String centsText (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " ct"; }
 inline juce::String semisText (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; }
 

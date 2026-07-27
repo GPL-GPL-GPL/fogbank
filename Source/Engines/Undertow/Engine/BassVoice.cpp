@@ -8,6 +8,7 @@ void BassVoice::prepare (double sampleRate, int maxBlockSize, uint32_t seed)
 {
     fs = sampleRate;
     sub.prepare (sampleRate);
+    rumble.prepare (sampleRate);
     click.prepare (sampleRate, seed);
     subEnv.prepare (sampleRate);
     topEnv.prepare (sampleRate);
@@ -58,6 +59,8 @@ void BassVoice::noteOn (int midiNote, float velocity01, bool fresh, bool retrigg
         velGainSm = velGainTarget;
 
         sub.resetPhase();
+        rumble.setTargets (f0, p.rumble01);
+        rumble.noteStart();   // logical clear + snap tuning to this note
         for (int c = 0; c < maxUnison; ++c)
         {
             rng = rng * 1664525u + 1013904223u;
@@ -114,6 +117,7 @@ void BassVoice::hardStop() noexcept
     modEnv.reset();
     click.reset();
     sub.resetState();
+    rumble.noteStart();   // logical invalidation only
     svf.reset();
     for (auto& chs : hp)
         for (auto& st : chs)
@@ -168,8 +172,9 @@ void BassVoice::updateControlRate (int subLen)
     const float incTarget = freq / (float) fs;
     incStep = (incTarget - incCur) / (float) subLen;
 
-    // ---- sub oscillator ----------------------------------------------------
+    // ---- sub oscillator + rumble comb --------------------------------------
     sub.setParams (p.subHarm, p.subDriveDb, freq);
+    rumble.setTargets (freq, p.rumble01);
 
     // ---- top oscillator stack ----------------------------------------------
     topRatio = std::exp2 ((latched.coarseSemis + p.topFineCents * 0.01f) / 12.0f);
@@ -232,10 +237,12 @@ void BassVoice::render (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<flo
         const bool subActive = subEnv.isActive();
         const bool clickActive = click.isActive();
 
-        // ---- SUB lane (mono): 2x synthesis + half-band decimation ----------
+        // ---- SUB lane (mono): 2x synthesis + half-band decimation, then the
+        // key-tracked RUMBLE comb (post-drive, pre-ADSR gain) ---------------
         if (subActive)
         {
             sub.processBlock (subScratch, subLen, incCur + incStep, incStep);
+            rumble.processBlock (subScratch, subLen);
             for (int n = 0; n < subLen; ++n)
                 subOut[n] += subScratch[n] * subEnv.process() * velGainSm;
         }

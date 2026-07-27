@@ -13,6 +13,7 @@ struct UndertowSnapshot
     float subLevel = 0.85f;          // 0..1, LFO2 duck + WEIGHT applied
     float subHarm = 0.15f;           // 0..1
     float subDriveDb = 3.0f;
+    float rumble01 = 0.12f;          // key-tracked sub comb amount, WEIGHT applied
     float subA = 0.004f, subD = 0.8f, subS = 0.85f, subR = 0.12f;   // seconds
 
     // SPLIT / CLICK

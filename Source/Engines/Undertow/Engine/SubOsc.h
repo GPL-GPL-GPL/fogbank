@@ -52,9 +52,9 @@ public:
     void setParams (float harmAmount, float driveDb, float freqHz)
     {
         float h = std::clamp (harmAmount, 0.0f, 1.0f);
-        // Fade the harmonic blend out as the 3rd harmonic approaches Nyquist
-        // (high MIDI notes) — the sub is not meant to alias up there.
-        const float harmCeil = std::clamp ((0.30f * (float) fs / 3.0f - freqHz)
+        // Fade the harmonic blend out as the 5th partial approaches the safe
+        // band (high MIDI notes) — the sub is not meant to alias up there.
+        const float harmCeil = std::clamp ((0.30f * (float) fs / 5.0f - freqHz)
                                                / (0.05f * (float) fs), 0.0f, 1.0f);
         harmT = h * harmCeil;
         gT = std::pow (10.0f, driveDb / 20.0f);
@@ -64,14 +64,12 @@ public:
         // 16-point mean of the transfer over one cycle (phase-uniform), for
         // the TARGET parameters; the running dcEst smooths toward it in step
         // with the smoothed transfer, so drive ramps stay centered.
-        const float norm = 1.0f / (1.0f + harmT * 0.62f);
+        const float norm = 1.0f / (1.0f + harmT * harmWeightSum);
         float mean = 0.0f;
         for (int k = 0; k < 16; ++k)
         {
             const float ph = (float) k * 0.39269908f;   // 2*pi/16
-            const float x = (std::sin (ph)
-                             + harmT * (0.42f * std::sin (2.0f * ph) + 0.20f * std::sin (3.0f * ph))) * norm;
-            const float u = gT * x;
+            const float u = gT * shape (ph, harmT, norm);
             mean += std::tanh (u + 0.28f * bT * u * u);
         }
         dcEstT = mean * (1.0f / 16.0f);
@@ -117,10 +115,8 @@ public:
                 phase += halfInc;
                 phase -= std::floor (phase);           // robust wrap (fix 9)
                 const float ph = (float) phase * 6.2831853f;
-                const float norm = 1.0f / (1.0f + harmS * 0.62f);
-                const float x = (std::sin (ph)
-                                 + harmS * (0.42f * std::sin (2.0f * ph) + 0.20f * std::sin (3.0f * ph))) * norm;
-                const float uu = gS * x;
+                const float norm = 1.0f / (1.0f + harmS * harmWeightSum);
+                const float uu = gS * shape (ph, harmS, norm);
                 u2[2 * i + k] = (std::tanh (uu + 0.28f * bS * uu * uu) - dcEstS) * makeupS * mute;
             }
             incCur += incStep;
@@ -140,6 +136,21 @@ public:
     }
 
 private:
+    // 5-partial harmonic stack (owner feel pass): at harm = 1 the 2nd..5th
+    // partials weigh 0.50/0.30/0.15/0.08, scaling proportionally below;
+    // normalization keeps loudness from pumping. 5th of a 250 Hz sub is
+    // 1.25 kHz — trivially inside the 2x oversampled path's safe band.
+    static constexpr float harmWeightSum = 0.50f + 0.30f + 0.15f + 0.08f;
+
+    static float shape (float ph, float harm, float norm) noexcept
+    {
+        return (std::sin (ph)
+                + harm * (0.50f * std::sin (2.0f * ph)
+                          + 0.30f * std::sin (3.0f * ph)
+                          + 0.15f * std::sin (4.0f * ph)
+                          + 0.08f * std::sin (5.0f * ph))) * norm;
+    }
+
     juce::dsp::Oversampling<float> os { 1, 1,
         juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
 

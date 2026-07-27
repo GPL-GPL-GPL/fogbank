@@ -32,7 +32,7 @@ private:
     std::vector<std::unique_ptr<juce::Label>> captions;
 
     std::unique_ptr<fog::Knob> macWeight, macMorph, macCrunch, macAir, macSpace, macSlide;
-    std::unique_ptr<fog::Knob> subLevel, subHarm, subDrive, subA, subD, subS, subR;
+    std::unique_ptr<fog::Knob> subLevel, subHarm, subDrive, rumble, subA, subD, subS, subR;
     std::unique_ptr<fog::Knob> split, clickLevel, clickTone, clickDecay;
     std::unique_ptr<fog::Choice> topTable, topCoarse, uniCount;
     std::unique_ptr<fog::Knob> topMorph, topLevel, topFine, uniDetune, uniSpread;

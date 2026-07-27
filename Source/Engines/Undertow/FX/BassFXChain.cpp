@@ -91,6 +91,7 @@ void BassFXChain::reset() noexcept
     for (auto& s : revHp) s.reset();
     subRing.fill (0.0f);                 // 64 floats: bounded
     airLp[0] = airLp[1] = 0.0f;
+    airBpS1[0] = airBpS1[1] = airBpS2[0] = airBpS2[1] = 0.0f;
     airGateSm = 0.0f;
     dcState[0][0] = dcState[0][1] = dcState[1][0] = dcState[1][1] = 0.0f;
     modeXf = 1.0f;
@@ -152,6 +153,14 @@ void BassFXChain::process (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<
         const float blockCoef = 1.0f - std::exp (-(float) numSamples / (0.015f * (float) fs));
         splitSm += blockCoef * (splitTarget - splitSm);
         updateCrossover();
+
+        // Keytracked AIR band-pass: centre = 8x voice frequency, 2..12 kHz,
+        // Q ~1.2 (TPT SVF); coefficients follow the smoothed pitch per block.
+        voiceFreqSm += blockCoef * (voiceFreqTarget - voiceFreqSm);
+        const float fc = juce::jlimit (2000.0f, 12000.0f, 8.0f * voiceFreqSm);
+        airBpG = std::tan (3.14159265f * juce::jmin (fc, 0.45f * (float) fs) / (float) fs);
+        constexpr float airBpK = 1.0f / 1.2f;
+        airBpA1 = 1.0f / (1.0f + airBpG * (airBpG + airBpK));
     }
 
     auto* subP = subMono.getWritePointer (0);
@@ -266,14 +275,29 @@ void BassFXChain::process (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<
 
         if (airOn)
         {
-            // Envelope-gated shimmer: white noise -> 2nd-order HP at 4 kHz,
+            // Envelope-gated shimmer, two mixed layers (owner feel pass):
+            //   40%: white noise -> 2nd-order HP at 4 kHz (the original hiss)
+            //   60%: the same noise through a keytracked resonant band-pass
+            //        (8x the voice pitch, Q ~1.2) — the noise belongs to the
+            //        note instead of sitting on top of it.
             // gain = smoothed(topAmpEnv x velocity) x amount. Exactly zero
             // when the TOP is disabled or amount is 0 (sub null protection).
+            constexpr float airBpK = 1.0f / 1.2f;
             for (int ch = 0; ch < 2; ++ch)
             {
                 noiseRng[ch] = noiseRng[ch] * 1664525u + 1013904223u;
                 const float w = (float) (int32_t) noiseRng[ch] * 4.6566129e-10f;
-                const float n = airNoiseHp[ch].process (w) * airGateSm * airNoiseAmt * 0.35f;
+
+                const float hpLayer = airNoiseHp[ch].process (w);
+
+                const float hp = (w - (airBpG + airBpK) * airBpS1[ch] - airBpS2[ch]) * airBpA1;
+                const float bp = airBpG * hp + airBpS1[ch];
+                airBpS1[ch] = airBpG * hp + bp;
+                const float lp = airBpG * bp + airBpS2[ch];
+                airBpS2[ch] = airBpG * bp + lp;
+
+                const float n = (0.4f * hpLayer + 0.6f * bp * 1.2f)
+                              * airGateSm * airNoiseAmt * 0.35f;
                 if (ch == 0) xl += n; else xr += n;
             }
         }

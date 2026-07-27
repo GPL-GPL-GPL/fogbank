@@ -17,7 +17,8 @@ struct UndertowReader::Ptrs
         *dropAmt, *dropTime, *glide, *trigMode,
         *driveDb, *driveMode, *choAmt, *dlyTime, *dlyFb, *dlyMix,
         *revMix, *revSize, *airShelf, *airNoise, *width, *outGain,
-        *macWeight, *macMorph, *macCrunch, *macAir, *macSpace, *macSlide;
+        *macWeight, *macMorph, *macCrunch, *macAir, *macSpace, *macSlide,
+        *rumble;
 };
 
 UndertowReader::UndertowReader (juce::AudioProcessorValueTreeState& apvts)
@@ -59,6 +60,7 @@ UndertowReader::UndertowReader (juce::AudioProcessorValueTreeState& apvts)
     q.macWeight = raw (id::macWeight); q.macMorph = raw (id::macMorph);
     q.macCrunch = raw (id::macCrunch); q.macAir = raw (id::macAir);
     q.macSpace = raw (id::macSpace); q.macSlide = raw (id::macSlide);
+    q.rumble = raw (id::rumble);
 }
 
 UndertowReader::~UndertowReader() = default;
@@ -76,6 +78,7 @@ void UndertowReader::buildSnapshot (UndertowSnapshot& s) const
     s.subLevel = q.subLevel->load();
     s.subHarm = pc (q.subHarm);
     s.subDriveDb = q.subDrive->load();
+    s.rumble01 = pc (q.rumble);
     s.subA = ms (q.subA); s.subD = ms (q.subD);
     s.subS = q.subS->load(); s.subR = ms (q.subR);
 
@@ -131,13 +134,15 @@ void UndertowReader::buildSnapshot (UndertowSnapshot& s) const
     const float tS = clamp01 (q.macSpace->load());
     const float tL = clamp01 (q.macSlide->load());
 
-    // WEIGHT: sub forward, thicker harm, at least a 2 st drop, more click.
-    // Monotonic push (audit fix 13): a manually higher sub level never drops.
+    // WEIGHT: sub forward, thicker harm, deeper drive, rumble floor, at least
+    // a 2 st drop, more click. All pushes are monotonic (audit fix 13).
     if (tW > 0.0f)
     {
         const float baseDrop = s.dropSemis;
         s.subLevel = lerp (s.subLevel, juce::jmax (s.subLevel, 0.92f), tW);
-        s.subHarm = clamp01 (s.subHarm + 0.30f * tW);
+        s.subHarm = clamp01 (s.subHarm + 0.45f * tW);
+        s.subDriveDb = lerp (s.subDriveDb, juce::jmax (s.subDriveDb, 8.0f), tW);
+        s.rumble01 = lerp (s.rumble01, juce::jmax (s.rumble01, 0.55f), tW);
         s.dropSemis = juce::jmax (s.dropSemis, 2.0f * tW);
         if (baseDrop < 0.01f)
             s.dropTimeSec = 0.05f;
@@ -196,7 +201,7 @@ void UndertowEngine::bindParameters (juce::AudioProcessorValueTreeState& apvts)
     d1Morph = raw (id::lfo1Morph);   d1Cutoff = raw (id::lfo1Cutoff);
     d1Pitch = raw (id::lfo1Pitch);
     d2Drive = raw (id::lfo2Drive);   d2Width = raw (id::lfo2Width);
-    d2Sub = raw (id::lfo2Sub);
+    d2Sub = raw (id::lfo2Sub);       d2Air = raw (id::lfo2Air);
 }
 
 void UndertowEngine::prepare (double sampleRate, int maxBlockSize)
@@ -247,6 +252,8 @@ void UndertowEngine::applyLfoMods (UndertowSnapshot& s)
     const float duck = juce::jlimit (0.0f, 1.0f, dep (d2Sub) * v2);
     if (duck > 0.0f)
         s.subLevel *= juce::Decibels::decibelsToGain (-18.0f * duck);
+    // AIR shimmer amount, modulatable full-scale (owner feel pass).
+    s.airNoise = juce::jlimit (0.0f, 1.0f, s.airNoise + dep (d2Air) * v2);
 }
 
 void UndertowEngine::handleMidi (const juce::MidiMessage& m)
@@ -350,6 +357,7 @@ void UndertowEngine::processChunk (juce::AudioBuffer<float>& stereo, juce::MidiB
     current.topEnabled = current.topLevel > 1.0e-4f;
     current.airGate = voice.topEnvLevel() * voice.velocity();
     voice.setSnapshot (&current);
+    fx.setVoiceFrequency (voice.currentFrequency());   // keytracked AIR band-pass
     fx.setParams (current, transport.hasTempo ? transport.bpm : 120.0);
 
     if (n == 0)
