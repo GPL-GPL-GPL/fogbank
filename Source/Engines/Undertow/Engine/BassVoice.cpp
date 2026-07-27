@@ -50,7 +50,10 @@ void BassVoice::noteOn (int midiNote, float velocity01, bool fresh, bool retrigg
         currentNote = targetNote;
         const float f0 = 440.0f * std::exp2 ((currentNote - 69.0f) / 12.0f);
         lastFreq = f0;
-        incCur = f0 / (float) fs;
+        // Audit fix 8: the very first rendered increment starts at the FULL
+        // drop offset (note + dropSemis) and ramps down to the first control
+        // block's decayed value — never upward from base pitch.
+        incCur = f0 * std::exp2 (p.dropSemis / 12.0f) / (float) fs;
         incStep = 0.0f;
         velGainSm = velGainTarget;
 
@@ -206,8 +209,6 @@ void BassVoice::updateControlRate (int subLen)
     subEnv.setTimes (p.subA, p.subD, p.subS, p.subR);
     topEnv.setTimes (p.ampA, p.ampD, p.ampS, p.ampR);
     modEnv.setTimes (p.modA, p.modD, 0.0f, p.modD);
-
-    click.updateControlRate (subLen);
 }
 
 void BassVoice::render (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<float>& topStereo,
@@ -231,16 +232,17 @@ void BassVoice::render (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<flo
         const bool subActive = subEnv.isActive();
         const bool clickActive = click.isActive();
 
+        // ---- SUB lane (mono): 2x synthesis + half-band decimation ----------
+        if (subActive)
+        {
+            sub.processBlock (subScratch, subLen, incCur + incStep, incStep);
+            for (int n = 0; n < subLen; ++n)
+                subOut[n] += subScratch[n] * subEnv.process() * velGainSm;
+        }
+
         for (int n = 0; n < subLen; ++n)
         {
             incCur += incStep;
-
-            // ---- SUB lane (mono) -------------------------------------------
-            if (subActive)
-            {
-                const float sEnv = subEnv.process();
-                subOut[n] += sub.process (incCur) * sEnv * velGainSm;
-            }
 
             // ---- TOP lane (stereo) -----------------------------------------
             float l = 0.0f, r = 0.0f;

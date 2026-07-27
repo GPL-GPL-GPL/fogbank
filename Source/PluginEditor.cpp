@@ -254,8 +254,15 @@ FogbankPanel::FogbankPanel (FogbankProcessor& p) : proc (p)
 
 void FogbankPanel::openLfoOverlay (int localSlot)
 {
+    // SafePointer: the close callback is queued asynchronously and engine
+    // switching can destroy this panel before it runs (audit fix 2).
+    juce::Component::SafePointer<FogbankPanel> safe (this);
     lfoOverlay = std::make_unique<FogLfoOverlay> (proc, localSlot,
-                                                  [this] { lfoOverlay.reset(); });
+                                                  [safe]
+                                                  {
+                                                      if (safe != nullptr)
+                                                          safe->lfoOverlay.reset();
+                                                  });
     addAndMakeVisible (*lfoOverlay);
     lfoOverlay->setBounds (0, 0, designW, designH);
     lfoOverlay->toFront (false);
@@ -430,21 +437,25 @@ HostEditor::HostEditor (FogbankProcessor& p)
         const int count = proc.presets.getNamesForEngine (activeEngineId()).size();
         selectPreset (juce::jmin (count - 1, proc.presets.getCurrentIndex (activeEngineId()) + 1));
     };
+    // File-chooser completions are asynchronous: guard with SafePointer in
+    // case the editor is destroyed while the dialog is open (audit fix 2).
     saveBtn.onClick = [this] {
         chooser = std::make_unique<juce::FileChooser> ("Save preset", juce::File(), "*.fogbank");
+        juce::Component::SafePointer<HostEditor> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                              [this] (const juce::FileChooser& fc) {
-                                  if (fc.getResult() != juce::File())
-                                      proc.presets.saveToFile (activeEngineId(),
-                                                               fc.getResult().withFileExtension ("fogbank"));
+                              [safe] (const juce::FileChooser& fc) {
+                                  if (safe != nullptr && fc.getResult() != juce::File())
+                                      safe->proc.presets.saveToFile (safe->activeEngineId(),
+                                                                     fc.getResult().withFileExtension ("fogbank"));
                               });
     };
     loadBtn.onClick = [this] {
         chooser = std::make_unique<juce::FileChooser> ("Load preset", juce::File(), "*.fogbank");
+        juce::Component::SafePointer<HostEditor> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [this] (const juce::FileChooser& fc) {
-                                  if (fc.getResult().existsAsFile())
-                                      proc.presets.loadFromFile (fc.getResult());
+                              [safe] (const juce::FileChooser& fc) {
+                                  if (safe != nullptr && fc.getResult().existsAsFile())
+                                      safe->proc.presets.loadFromFile (fc.getResult());
                               });
     };
     for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &loadBtn })

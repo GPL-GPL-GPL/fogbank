@@ -20,7 +20,7 @@ public:
         int      channel = 0;
         int      note = -1;
         float    velocity = 0.0f;
-        uint32_t serial = 0;
+        uint64_t serial = 0;        // 64-bit: never wraps in practice
         bool     held = false;      // physically held (false = pedal-sustained)
     };
 
@@ -92,7 +92,7 @@ public:
 
 private:
     std::array<Entry, 16> entries;
-    uint32_t serialCounter = 0;
+    uint64_t serialCounter = 0;
     bool sustainDown = false;
 };
 

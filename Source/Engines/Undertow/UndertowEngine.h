@@ -67,7 +67,7 @@ private:
     NoteStack noteStack;
     BassFXChain fx;
     juce::AudioBuffer<float> laneSub, laneTop;
-    uint32_t currentTopSerial = 0;
+    uint64_t currentTopSerial = 0;
 
     lfo::LfoShapeStore* lfoStore = nullptr;
     std::array<lfo::LfoPlayer, 2> players;

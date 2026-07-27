@@ -52,6 +52,10 @@ public:
     float topEnvLevel() const noexcept { return topEnv.getLevel(); }
     float velocity() const noexcept { return vel01; }
 
+    // The sub half-band decimator's latency (output rate); the FX chain
+    // subtracts it from the sub-lane alignment delay (audit fix 10).
+    float subPathLatency() const noexcept { return sub.getLatencySamples(); }
+
     // Adds into both lane buffers; subMono uses channel 0 only.
     void render (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<float>& topStereo,
                  int startSample, int numSamples);
@@ -119,7 +123,10 @@ private:
 
     float vel01 = 0.0f;
     uint32_t rng = 1;
+    float subScratch[subBlock] {};
     double fs = 48000.0;
+
+    static_assert (subBlock <= SubOsc::maxBlock, "SubOsc block capacity");
 };
 
 } // namespace bass

@@ -153,6 +153,171 @@ static bool runSwitchCases (juce::String& failure)
     return true;
 }
 
+// Host-block-size robustness: prepare at 512, then feed blocks of 1 / 17 / 64
+// / 480 samples plus an OVERSIZED 2048-sample block (exercising the shell's
+// internal chunking). Asserts finite output, the limiter ceiling, and
+// audibility for both engines.
+static bool runBlockSizeCases (juce::String& failure)
+{
+    constexpr double fs = 48000.0;
+    const int sizes[] = { 1, 17, 64, 480, 2048 };
+
+    for (const char* engineId : { "fog", "bass" })
+        for (const int size : sizes)
+        {
+            FogbankProcessor proc;
+            proc.presets.applyPreset (engineId, 0);
+            if (auto* eng = proc.apvts.getParameter ("host_engine"))
+                eng->setValueNotifyingHost (engineId[0] == 'b' ? 1.0f : 0.0f);
+            proc.prepareToPlay (fs, 512);
+
+            juce::AudioBuffer<float> buffer (2, size);
+            juce::MidiBuffer midi;
+            const int totalBlocks = (int) (fs * 1.5 / size) + 1;
+            const int offBlock = (int) (fs * 1.0 / size);
+            float peak = 0.0f;
+
+            for (int b = 0; b < totalBlocks; ++b)
+            {
+                midi.clear();
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100),
+                                   juce::jmin (size - 1, 3));
+                if (b == offBlock)
+                    midi.addEvent (juce::MidiMessage::noteOff (1, 36), 0);
+                proc.processBlock (buffer, midi);
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const float* d = buffer.getReadPointer (ch);
+                    for (int i = 0; i < size; ++i)
+                    {
+                        if (! std::isfinite (d[i]))
+                        {
+                            failure = juce::String (engineId) + " block size " + juce::String (size)
+                                    + ": non-finite at block " + juce::String (b);
+                            return false;
+                        }
+                        peak = juce::jmax (peak, std::abs (d[i]));
+                    }
+                }
+            }
+            if (peak > 2.05f)
+            {
+                failure = juce::String (engineId) + " block size " + juce::String (size)
+                        + ": peak " + juce::String (peak, 3) + " over ceiling";
+                return false;
+            }
+            if (peak < 1.0e-4f)
+            {
+                failure = juce::String (engineId) + " block size " + juce::String (size) + ": silent";
+                return false;
+            }
+        }
+    return true;
+}
+
+// A note arriving AFTER the fade-out boundary inside the same host block must
+// reach the incoming engine (segmented transitions, audit fix 3).
+static bool runMidiAcrossFadeCase (juce::String& failure)
+{
+    constexpr double fs = 48000.0;
+    constexpr int block = 512;   // fadeOut = 240 samples < one block
+
+    FogbankProcessor proc;
+    proc.presets.applyPreset ("fog", 0);
+    proc.prepareToPlay (fs, block);
+
+    auto* engineParam = proc.apvts.getParameter ("host_engine");
+    juce::AudioBuffer<float> buffer (2, block);
+    juce::MidiBuffer midi;
+
+    // A few blocks of Fogbank holding a note.
+    for (int b = 0; b < 8; ++b)
+    {
+        midi.clear();
+        if (b == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+        proc.processBlock (buffer, midi);
+    }
+
+    // Switch to Undertow; the same block carries a note at sample 400 —
+    // past the 240-sample fade-out, i.e. inside the new engine's fade-in.
+    engineParam->setValueNotifyingHost (1.0f);
+    midi.clear();
+    midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100), 400);
+    proc.processBlock (buffer, midi);
+
+    float mag = 0.0f;
+    for (int b = 0; b < 30; ++b)
+    {
+        midi.clear();
+        proc.processBlock (buffer, midi);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const float* d = buffer.getReadPointer (ch);
+            for (int i = 0; i < block; ++i)
+            {
+                if (! std::isfinite (d[i])) { failure = "non-finite across fade"; return false; }
+                if (b > 10)
+                    mag = juce::jmax (mag, std::abs (d[i]));
+            }
+        }
+    }
+    if (mag < 1.0e-4f)
+    {
+        failure = "note sent during the fade never reached the incoming engine";
+        return false;
+    }
+    return true;
+}
+
+// Full state save -> load round-trip: parameter values and drawn LFO shapes
+// must survive into a fresh processor.
+static bool runStateRoundTrip (juce::String& failure)
+{
+    auto setPlain = [] (FogbankProcessor& p, const char* paramId, float plain)
+    {
+        auto* param = p.apvts.getParameter (paramId);
+        param->setValueNotifyingHost (param->convertTo0to1 (plain));
+    };
+
+    FogbankProcessor a;
+    setPlain (a, id::fltCutoff, 1234.0f);
+    setPlain (a, bass::id::driveDb, 21.0f);
+    a.lfoStore.setShape (0, lfo::LfoShape::sawUp());   // fog_lfo1: drawn ramp
+
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+
+    FogbankProcessor b;
+    b.setStateInformation (state.getData(), (int) state.getSize());
+
+    auto plain = [] (FogbankProcessor& p, const char* paramId)
+    {
+        auto* param = p.apvts.getParameter (paramId);
+        return param->convertFrom0to1 (param->getValue());
+    };
+    if (std::abs (plain (b, id::fltCutoff) - 1234.0f) > 2.0f)
+    {
+        failure = "fog cutoff did not survive the round-trip";
+        return false;
+    }
+    if (std::abs (plain (b, bass::id::driveDb) - 21.0f) > 0.1f)
+    {
+        failure = "bass drive did not survive the round-trip";
+        return false;
+    }
+    const auto& shape = b.lfoStore.getShape (0);
+    if (shape.points.size() != 2
+        || std::abs (shape.points.front().value - 0.0f) > 1.0e-3f
+        || std::abs (shape.points.back().value - 1.0f) > 1.0e-3f)
+    {
+        failure = "drawn LFO shape did not survive the round-trip";
+        return false;
+    }
+    return true;
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -184,6 +349,30 @@ int main()
         {
             ++failures;
             std::cout << "FAIL  engine-switch  " << why << "\n";
+        }
+    }
+    {
+        juce::String why;
+        if (! runBlockSizeCases (why))
+        {
+            ++failures;
+            std::cout << "FAIL  block-sizes  " << why << "\n";
+        }
+    }
+    {
+        juce::String why;
+        if (! runMidiAcrossFadeCase (why))
+        {
+            ++failures;
+            std::cout << "FAIL  midi-across-fade  " << why << "\n";
+        }
+    }
+    {
+        juce::String why;
+        if (! runStateRoundTrip (why))
+        {
+            ++failures;
+            std::cout << "FAIL  state-round-trip  " << why << "\n";
         }
     }
 

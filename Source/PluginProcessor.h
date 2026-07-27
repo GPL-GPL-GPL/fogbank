@@ -59,6 +59,16 @@ public:
 private:
     host::TransportInfo readTransport();
 
+    // Bounded chunk-local MIDI copy (audit fix 4): 3-byte channel messages
+    // only, capped at maxChunkEvents so the preallocated MidiBuffer storage
+    // can never grow on the audio thread. Longer events (SysEx) and overflow
+    // beyond the cap are dropped and counted in midiDropped.
+    void copyMidiRange (const juce::MidiBuffer& src, int offset, int len);
+
+    // Integer delay ring per engine bringing its true latency up to the
+    // reported maximum, so switching engines never shifts timing (fix 12).
+    void applyLatencyComp (int engineIdx, juce::AudioBuffer<float>& chunk, int len);
+
     FogbankEngine fogEngine;
     bass::UndertowEngine bassEngine;
     std::array<host::EngineModule*, 2> engines { &fogEngine, &bassEngine };
@@ -74,6 +84,14 @@ private:
 
     juce::AudioBuffer<float> renderBuffer;
     juce::MidiBuffer chunkMidi;
+    static constexpr int maxChunkEvents = 256;   // 256 x <=9 bytes < the 4 KB reserve
+    uint32_t midiDropped = 0;
+
+    int latComp[2] {};
+    juce::AudioBuffer<float> compRing[2];
+    uint32_t compIdx[2] {};
+    uint32_t compMask = 0;
+
     bool wasBypassed = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FogbankProcessor)

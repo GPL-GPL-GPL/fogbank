@@ -64,6 +64,10 @@ public:
     {
         const int n = stereo.getNumSamples();
 
+        // LFO retrigger is quantized to chunk granularity (documented
+        // approximation, audit fix 6): a note anywhere in this chunk restarts
+        // the drawn LFOs, and with output-before-advance the chunk renders
+        // phase 0. The error is bounded by one chunk (<= prepared block).
         for (const auto meta : midi)
             if (meta.getMessage().isNoteOn())
             {

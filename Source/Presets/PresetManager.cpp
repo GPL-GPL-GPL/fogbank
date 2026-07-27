@@ -98,8 +98,24 @@ bool PresetManager::loadFromFile (const juce::File& file)
         const bool ok = host::applyStateXml (apvts, *xml,
             [] (const juce::String& paramId) { return paramId.startsWith ("fog_"); });
         if (ok)
+        {
+            // Adopt the file's Fogbank LFO shapes (audit fix 11): reset both
+            // fog slots to the default first, then merge matching SHAPE
+            // children. Pre-v3 files have no LFO_SHAPES and land on the sine
+            // defaults; v3 full-state files keep their drawn shapes.
+            resetEngineShapes ("fog");
+            if (lfoStore != nullptr)
+                if (auto* shapes = xml->getChildByName ("LFO_SHAPES"))
+                    for (auto* shapeXml : shapes->getChildWithTagNameIterator ("SHAPE"))
+                    {
+                        const int slot = lfo::LfoShapeStore::slotIndex (shapeXml->getStringAttribute ("slot"));
+                        if (slot >= 0 && juce::String (lfo::LfoShapeStore::slotNames[slot]).startsWith ("fog_"))
+                            lfoStore->setShape (slot,
+                                lfo::LfoShape::fromTree (juce::ValueTree::fromXml (*shapeXml)));
+                    }
             if (auto* eng = apvts.getParameter (host::id::engine))
                 eng->setValueNotifyingHost (0.0f);   // fog is engine 0
+        }
         return ok;
     }
 
@@ -109,6 +125,8 @@ bool PresetManager::loadFromFile (const juce::File& file)
         return false;
 
     const auto engineId = xml->getStringAttribute ("engine", "fog");
+    if (engineId != "fog" && engineId != "bass")
+        return false;   // audit fix 15: reject unknown ids before any mutation
     const auto prefix = prefixFor (engineId);
 
     resetEngineParams (engineId);

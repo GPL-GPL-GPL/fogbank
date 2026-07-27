@@ -66,21 +66,30 @@ void BassFXChain::prepare (double sampleRate, int maxBlockSize)
 
     splitSm = splitTarget;
     updateCrossover();
+
+    // Prepare-time full clears are allowed (allocation path); reset() itself
+    // must stay bounded, so the bulk clears live here only.
+    oversampler.reset();
+    reverb.reset();
+    revFlushLength = (int) sampleRate;   // ~1 s decay flush after reset()
     reset();
+    revFlushRemaining = 0;               // fresh prepare: already clean
 }
 
-void BassFXChain::reset()
+void BassFXChain::reset() noexcept
 {
-    oversampler.reset();
+    // Bounded, allocation-free (audit fix 5): logical invalidation + small
+    // scalar state only. See the header note for the oversampler/reverb
+    // policy (residue masked by the shell fade-in; reverb decay-flushed).
     chorus.reset();
     delay.reset();
-    reverb.reset();
+    revFlushRemaining = revFlushLength;
     for (auto& s : subLp) s.reset();
     for (auto& chs : topHp)
         for (auto& s : chs) s.reset();
     for (auto& s : airNoiseHp) s.reset();
     for (auto& s : revHp) s.reset();
-    subRing.fill (0.0f);
+    subRing.fill (0.0f);                 // 64 floats: bounded
     airLp[0] = airLp[1] = 0.0f;
     airGateSm = 0.0f;
     dcState[0][0] = dcState[0][1] = dcState[1][0] = dcState[1][1] = 0.0f;
@@ -123,7 +132,9 @@ void BassFXChain::setParams (const UndertowSnapshot& s, double bpm)
     rp.dryLevel = 0.0f;                 // dry handled outside (wet path is HP'd)
     rp.width = 1.0f;
     rp.freezeMode = 0.0f;
-    reverb.setParameters (rp);
+    revUserParams = rp;
+    if (revFlushRemaining <= 0)
+        reverb.setParameters (rp);      // during a flush the flush params rule
     revDryComp = 1.0f - 0.6f * s.revMix;
 
     gainTarget = juce::Decibels::decibelsToGain (s.outGainDb);
@@ -148,21 +159,25 @@ void BassFXChain::process (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<
     auto* r = topStereo.getWritePointer (1);
 
     // ---- SUB lane: LR4 low-pass at the split -> gain -> alignment delay ----
-    const float osLat = oversampler.getLatencyInSamples();
+    // Delay = drive oversampler latency minus the sub path's own decimator
+    // latency (fix 10). The ring index stays in [0, 64): the read position is
+    // computed in that small modular domain, so float precision holds forever
+    // (audit fix 1 — the old grow-forever index corrupted audio after ~2^24
+    // samples).
+    const float alignDelay = juce::jmax (0.0f, oversampler.getLatencyInSamples() - subLatency);
     for (int i = 0; i < numSamples; ++i)
     {
         subGainSm += smooth * (subGainTarget - subGainSm);
         float v = subLp[1].process (subLp[0].process (subP[i])) * subGainSm;
 
-        // Fractional delay by the TOP drive oversampler's exact latency.
-        subRing[subRingIdx & 63u] = v;
-        const float rp = (float) subRingIdx - osLat;
-        const int i0 = (int) std::floor (rp);
+        subRing[subRingIdx] = v;
+        const float rp = (float) subRingIdx + 64.0f - alignDelay;   // in [58, 128)
+        const int i0 = (int) rp;
         const float fr = rp - (float) i0;
         const float a = subRing[(uint32_t) i0 & 63u];
         const float b = subRing[(uint32_t) (i0 + 1) & 63u];
         subP[i] = a + fr * (b - a);
-        ++subRingIdx;
+        subRingIdx = (subRingIdx + 1u) & 63u;
     }
 
     // ---- TOP lane: crunch drive, always-run 4x oversampled -----------------
@@ -271,16 +286,45 @@ void BassFXChain::process (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<
     {
         auto* wl = wetBuffer.getWritePointer (0);
         auto* wr = wetBuffer.getWritePointer (1);
-        for (int i = 0; i < numSamples; ++i)
+        if (revFlushRemaining > 0)
         {
-            wl[i] = revHp[0].process (l[i]);
-            wr[i] = revHp[1].process (r[i]);
+            // Deferred post-reset flush (audit fix 5): instead of memsetting
+            // the reverb's delay network on the audio thread, run it on zero
+            // input with a tiny dead room until the old tail has decayed out.
+            // The wet branch is muted for the duration, so the stale tail is
+            // never audible; dry passes at unity.
+            juce::Reverb::Parameters fp;
+            fp.roomSize = 0.0f;
+            fp.damping = 1.0f;
+            fp.wetLevel = 0.0f;
+            fp.dryLevel = 0.0f;
+            fp.width = 1.0f;
+            fp.freezeMode = 0.0f;
+            reverb.setParameters (fp);
+            for (int i = 0; i < numSamples; ++i)
+            {
+                wl[i] = wr[i] = 0.0f;
+                l[i] *= revDryComp;   // keep dry gain staging identical
+                r[i] *= revDryComp;
+            }
+            reverb.processStereo (wl, wr, numSamples);
+            revFlushRemaining -= numSamples;
+            if (revFlushRemaining <= 0)
+                reverb.setParameters (revUserParams);
         }
-        reverb.processStereo (wl, wr, numSamples);   // dryLevel = 0: wet only
-        for (int i = 0; i < numSamples; ++i)
+        else
         {
-            l[i] = l[i] * revDryComp + wl[i];
-            r[i] = r[i] * revDryComp + wr[i];
+            for (int i = 0; i < numSamples; ++i)
+            {
+                wl[i] = revHp[0].process (l[i]);
+                wr[i] = revHp[1].process (r[i]);
+            }
+            reverb.processStereo (wl, wr, numSamples);   // dryLevel = 0: wet only
+            for (int i = 0; i < numSamples; ++i)
+            {
+                l[i] = l[i] * revDryComp + wl[i];
+                r[i] = r[i] * revDryComp + wr[i];
+            }
         }
     }
 

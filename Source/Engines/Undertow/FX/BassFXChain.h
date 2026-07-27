@@ -24,8 +24,20 @@ class BassFXChain
 {
 public:
     void prepare (double sampleRate, int maxBlockSize);
-    void reset();
+
+    // Audio-thread safe: logical invalidation + a deferred reverb flush only —
+    // no bulk buffer clears (audit fix 5). The oversamplers' retained state is
+    // a handful of IIR registers whose residue sits far below the shell's
+    // post-reset fade-in, so it is intentionally left untouched. The reverb's
+    // delay network is decay-flushed over the following blocks (tiny room,
+    // zero input, wet muted) instead of being memset here.
+    void reset() noexcept;
+
     void setParams (const UndertowSnapshot& s, double bpm);
+
+    // The sub lane's own decimator latency (audit fix 10): the alignment
+    // delay becomes max(0, driveOversamplerLatency - subPathLatency).
+    void setSubPathLatencySamples (float samples) { subLatency = samples; }
 
     // Consumes both lane buffers; the summed + mastered result replaces the
     // contents of topStereo (channels 0/1).
@@ -66,11 +78,14 @@ private:
     Biq topHp[2][2];   // [channel][stage]
     float splitSm = 110.0f, splitTarget = 110.0f;
 
-    // SUB lane gain + alignment delay (fractional read at the oversampler's
-    // exact latency).
+    // SUB lane gain + alignment delay (fractional read at the drive
+    // oversampler's latency minus the sub path's own decimator latency).
+    // The ring index stays modular (audit fix 1): interpolation happens
+    // entirely in the small [0, 64) domain so float precision never degrades.
     float subGainSm = 0.85f, subGainTarget = 0.85f;
+    float subLatency = 0.0f;
     std::array<float, 64> subRing {};
-    uint32_t subRingIdx = 0;
+    uint32_t subRingIdx = 0;   // always kept in [0, 64)
 
     // Drive (smoothed at the 4x rate), mode crossfade state.
     float driveLinSm = 1.0f, driveLinTarget = 1.0f;
@@ -91,6 +106,9 @@ private:
     uint32_t noiseRng[2] { 812387u, 90773u };
     Biq   revHp[2];                     // wet-input HP 300 Hz 12 dB/oct
     float revDryComp = 1.0f;
+    juce::Reverb::Parameters revUserParams;
+    int   revFlushRemaining = 0;        // deferred post-reset decay flush
+    int   revFlushLength = 48000;
 
     float gainSm = 0.7f, gainTarget = 0.7f;
     float smooth = 0.001f;              // one-pole at the base rate

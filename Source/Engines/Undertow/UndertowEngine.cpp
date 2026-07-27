@@ -132,10 +132,11 @@ void UndertowReader::buildSnapshot (UndertowSnapshot& s) const
     const float tL = clamp01 (q.macSlide->load());
 
     // WEIGHT: sub forward, thicker harm, at least a 2 st drop, more click.
+    // Monotonic push (audit fix 13): a manually higher sub level never drops.
     if (tW > 0.0f)
     {
         const float baseDrop = s.dropSemis;
-        s.subLevel = lerp (s.subLevel, 0.92f, tW);
+        s.subLevel = lerp (s.subLevel, juce::jmax (s.subLevel, 0.92f), tW);
         s.subHarm = clamp01 (s.subHarm + 0.30f * tW);
         s.dropSemis = juce::jmax (s.dropSemis, 2.0f * tW);
         if (baseDrop < 0.01f)
@@ -167,7 +168,7 @@ void UndertowReader::buildSnapshot (UndertowSnapshot& s) const
     {
         s.dlyMix = lerp (s.dlyMix, juce::jmax (s.dlyMix, 0.32f), tS);
         s.revMix = lerp (s.revMix, juce::jmax (s.revMix, 0.15f), tS);
-        s.width = lerp (s.width, 1.35f, tS);
+        s.width = lerp (s.width, juce::jmax (s.width, 1.35f), tS);   // monotonic (fix 13)
         s.choAmt = clamp01 (s.choAmt + 0.20f * tS);
     }
 
@@ -203,6 +204,7 @@ void UndertowEngine::prepare (double sampleRate, int maxBlockSize)
     wavetables.prepare();   // generates once; sample-rate independent
     voice.prepare (sampleRate, maxBlockSize, 0x0badcafe);
     fx.prepare (sampleRate, maxBlockSize);
+    fx.setSubPathLatencySamples (voice.subPathLatency());   // lane alignment (fix 10)
     for (auto& p : players)
         p.prepare (sampleRate);
     laneSub.setSize (1, juce::jmax (16, maxBlockSize));
@@ -257,9 +259,8 @@ void UndertowEngine::handleMidi (const juce::MidiMessage& m)
         if (const auto* top = noteStack.top())
         {
             currentTopSerial = top->serial;
-            if (fresh)
-                for (auto& p : players)
-                    p.noteOn();   // one-shot/retrig LFO restarts: fresh notes only
+            // (LFO fresh-note retriggers are pre-scanned in processChunk so
+            // the chunk containing the note already renders phase 0.)
             // A note landing on a releasing tail re-gates even in Legato mode
             // (nothing was held); a held-note overlap re-gates only in Retrig.
             const bool retrig = current.trigMode == 0 || wasEmpty;
@@ -325,6 +326,21 @@ void UndertowEngine::handleMidi (const juce::MidiMessage& m)
 void UndertowEngine::processChunk (juce::AudioBuffer<float>& stereo, juce::MidiBuffer& midi)
 {
     const int n = stereo.getNumSamples();
+
+    // Fresh-note LFO retrigger, pre-scanned BEFORE the LFO update so the
+    // chunk containing the note renders the restarted phase (0) immediately
+    // (audit fix 6). Granularity is the chunk, not the exact sample offset —
+    // a documented approximation: the drawn LFOs are evaluated once per chunk
+    // (<= the prepared block size), so sub-chunk retrigger timing is not
+    // representable; the error is bounded by one chunk length.
+    if (voice.isSilent())
+        for (const auto meta : midi)
+            if (meta.getMessage().isNoteOn())
+            {
+                players[0].noteOn();
+                players[1].noteOn();
+                break;
+            }
 
     players[0].update (transport, n);
     players[1].update (transport, n);

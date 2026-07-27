@@ -268,8 +268,15 @@ UndertowPanel::UndertowPanel (fog::FogbankProcessor& p) : proc (p)
 
 void UndertowPanel::openLfoOverlay (int localSlot)
 {
+    // SafePointer: the close callback is queued asynchronously and engine
+    // switching can destroy this panel before it runs (audit fix 2).
+    juce::Component::SafePointer<UndertowPanel> safe (this);
     lfoOverlay = std::make_unique<UndertowLfoOverlay> (proc, localSlot,
-                                                       [this] { lfoOverlay.reset(); });
+                                                       [safe]
+                                                       {
+                                                           if (safe != nullptr)
+                                                               safe->lfoOverlay.reset();
+                                                       });
     addAndMakeVisible (*lfoOverlay);
     lfoOverlay->setBounds (0, 0, designW, designH);
     lfoOverlay->toFront (false);

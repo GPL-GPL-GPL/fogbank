@@ -193,10 +193,14 @@ void LfoEditorComponent::showMenu()
     m.addSubMenu ("Shape", shapes);
     m.addSubMenu ("Grid snap", grid);
 
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this] (int r)
+    // SafePointer: the menu callback is asynchronous and an engine switch can
+    // destroy this editor (with its overlay) before selection (audit fix 2).
+    juce::Component::SafePointer<LfoEditorComponent> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int r)
     {
-        if (r == 0) return;
-        auto shape = store.getShape (slot);
+        if (safe == nullptr || r == 0) return;
+        auto& self = *safe;
+        auto shape = self.store.getShape (self.slot);
         juce::Random rng ((juce::int64) juce::Time::getMillisecondCounter());
         switch (r)
         {
@@ -214,7 +218,7 @@ void LfoEditorComponent::showMenu()
             case 14: shape.gridDivisions = 32; break;
             default: return;
         }
-        store.setShape (slot, std::move (shape));
+        self.store.setShape (self.slot, std::move (shape));
     });
 }
 

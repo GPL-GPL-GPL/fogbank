@@ -72,6 +72,7 @@ public:
         fs = sampleRate;
         smoothCoef = 1.0f - std::exp (-1.0f / (0.005f * (float) sampleRate));
         phase = 0.0;
+        readPhase = 0.0;
         smoothed = 0.5f;
     }
 
@@ -108,8 +109,12 @@ public:
 
             if (mode == 0 && t.isPlaying && t.hasPpq)
             {
+                // ppq is the CHUNK-START position (the shell advances it per
+                // segment in oversized blocks), so this already reads before
+                // advancing.
                 const double x = t.ppq / beats;
                 phase = x - std::floor (x);   // never negative (fmod would be, in preroll)
+                readPhase = phase;
                 publishPhase();
                 return;
             }
@@ -119,6 +124,10 @@ public:
             hz = rateParam != nullptr ? (double) rateParam->load() : 1.0;
         }
 
+        // Output-before-advance (audit fix 6): value() reads the phase at the
+        // START of this chunk — a retriggered note renders phase 0 in its own
+        // chunk — and the accumulator then advances for the next chunk.
+        readPhase = mode == 2 ? juce::jmin (phase, 1.0) : phase;
         phase += hz * (double) numSamples / fs;
         if (mode == 2)
             phase = juce::jmin (phase, 1.0);              // one-shot holds the endpoint
@@ -132,7 +141,7 @@ public:
     {
         if (table == nullptr)
             return 0.5f;
-        const float pos = (float) phase * 1024.0f;
+        const float pos = (float) readPhase * 1024.0f;
         const int i0 = juce::jlimit (0, lutSize - 2, (int) pos);
         const float fr = pos - (float) i0;
         const float raw = table[i0] + fr * (table[i0 + 1] - table[i0]);
@@ -144,7 +153,7 @@ public:
     float displayPhase() const { return phaseForGui.load (std::memory_order_relaxed); }
 
 private:
-    void publishPhase() { phaseForGui.store ((float) phase, std::memory_order_relaxed); }
+    void publishPhase() { phaseForGui.store ((float) readPhase, std::memory_order_relaxed); }
 
     LfoTablePublisher* publisher = nullptr;
     const float* table = nullptr;
@@ -152,7 +161,7 @@ private:
     std::atomic<float>* syncParam = nullptr;
     std::atomic<float>* divParam = nullptr;
     std::atomic<float>* modeParam = nullptr;
-    double phase = 0.0, fs = 48000.0;
+    double phase = 0.0, readPhase = 0.0, fs = 48000.0;
     float smoothed = 0.5f, smoothCoef = 0.01f, blockCoef = 0.01f;
     std::atomic<float> phaseForGui { 0.0f };
 };

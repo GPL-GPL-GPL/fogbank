@@ -2,21 +2,22 @@
 
 #include <cmath>
 #include <algorithm>
-#include "../../../Engine/ExpADSR.h"
+#include <cstdint>
 
 namespace bass
 {
 // The CLICK: a noise burst through a resonant SVF band-pass (tone mildly
 // keytracked x0.25) plus a 30% one-cycle sine blip at 4x f0, both under one
-// ExpDecay envelope. Fires on fresh notes only; injected post-HP pre-drive
-// into the TOP lane so the crossover's sub null stays intact.
+// per-sample exponential decay envelope (audit fix: the envelope advances
+// AFTER each rendered sample, so even a 2 ms click starts at full level).
+// Fires on fresh notes only; injected post-HP pre-drive into the TOP lane so
+// the crossover's sub null stays intact.
 class TransientGen
 {
 public:
     void prepare (double sampleRate, uint32_t seed)
     {
         fs = sampleRate;
-        env.prepare (sampleRate);
         rng = seed * 2654435761u + 1u;
         s1 = s2 = 0.0f;
         active = false;
@@ -45,22 +46,14 @@ public:
         kDamp = 1.0f / 6.0f;
         a1c = 1.0f / (1.0f + gCoef * (gCoef + kDamp));
 
-        env.trigger (1.0f, std::max (decaySec, 0.001f));
+        // Per-sample -60 dB decay over decaySec.
+        envLevel = 1.0f;
+        envCoef = std::exp (-6.9078f / ((float) fs * std::max (decaySec, 0.001f)));
         blipPhase = 0.0f;
         blipInc = 4.0f * f0 / (float) fs;
         blipOn = blipInc < 0.45f;
         s1 = s2 = 0.0f;
         active = true;
-    }
-
-    // Advance the envelope once per control sub-block.
-    void updateControlRate (int numSamples) noexcept
-    {
-        if (! active)
-            return;
-        env.processBlock (numSamples);
-        if (env.get() < 1.0e-4f)
-            active = false;
     }
 
     bool isActive() const noexcept { return active; }
@@ -87,18 +80,20 @@ public:
             blipPhase += blipInc;
         }
 
-        // Envelope decays at control rate; per-sample use is close enough for
-        // 2-40 ms bursts and keeps this branch cheap.
-        return (bp * 1.2f + blip) * env.get() * level;
+        const float out = (bp * 1.2f + blip) * envLevel * level;
+        envLevel *= envCoef;                 // advance AFTER rendering
+        if (envLevel < 1.0e-4f)
+            active = false;
+        return out;
     }
 
 private:
-    fog::ExpDecay env;
     double fs = 48000.0;
     uint32_t rng = 1;
     float gCoef = 0.1f, kDamp = 0.2f, a1c = 1.0f;
     float s1 = 0.0f, s2 = 0.0f;
     float blipPhase = 1.0f, blipInc = 0.0f;
+    float envLevel = 0.0f, envCoef = 0.99f;
     float level = 0.0f;
     bool blipOn = false, active = false;
 };

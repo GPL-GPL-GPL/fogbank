@@ -28,8 +28,22 @@ void FogbankProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         maxLatency = juce::jmax (maxLatency, e->getLatencySamples());
     }
     renderBuffer.setSize (2, juce::jmax (16, samplesPerBlock));
-    chunkMidi.ensureSize (4096);   // oversized-block path must not allocate
+    chunkMidi.ensureSize (4096);   // backing store for copyMidiRange (bounded)
     setLatencySamples (maxLatency);
+
+    // Per-engine compensation rings: delay each engine to the reported max
+    // (audit fix 12) so the actual timing never changes across a switch.
+    uint32_t ringLen = 8;
+    while ((int) ringLen < maxLatency + 4)
+        ringLen <<= 1;
+    compMask = ringLen - 1;
+    for (size_t e = 0; e < engines.size(); ++e)
+    {
+        latComp[e] = maxLatency - engines[e]->getLatencySamples();
+        compRing[e].setSize (2, (int) ringLen);
+        compRing[e].clear();
+        compIdx[e] = 0;
+    }
 
     fadeOutLen = juce::jmax (16, (int) (0.005 * sampleRate));
     fadeInLen  = juce::jmax (32, (int) (0.010 * sampleRate));
@@ -66,6 +80,51 @@ bool FogbankProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
         || layouts.getMainOutputChannelSet() == juce::AudioChannelSet::mono();
 }
 
+void FogbankProcessor::copyMidiRange (const juce::MidiBuffer& src, int offset, int len)
+{
+    // Bounded: at most maxChunkEvents 3-byte events land in chunkMidi, whose
+    // storage was reserved in prepareToPlay (256 x <=9 bytes < 4096), so
+    // addEvent can never reallocate on the audio thread. SysEx/long events
+    // and overflow are dropped and counted (documented policy, audit fix 4).
+    chunkMidi.clear();
+    int copied = 0;
+    for (auto it = src.findNextSamplePosition (offset); it != src.cend(); ++it)
+    {
+        const auto meta = *it;
+        if (meta.samplePosition >= offset + len)
+            break;
+        if (meta.numBytes > 3 || copied >= maxChunkEvents)
+        {
+            ++midiDropped;
+            continue;
+        }
+        chunkMidi.addEvent (meta.data, meta.numBytes, meta.samplePosition - offset);
+        ++copied;
+    }
+}
+
+void FogbankProcessor::applyLatencyComp (int engineIdx, juce::AudioBuffer<float>& chunk, int len)
+{
+    const int d = latComp[engineIdx];
+    if (d <= 0)
+        return;
+    auto& ring = compRing[engineIdx];
+    uint32_t idx = compIdx[engineIdx];
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        float* rp = ring.getWritePointer (ch);
+        float* cp = chunk.getWritePointer (ch);
+        uint32_t w = idx;
+        for (int i = 0; i < len; ++i)
+        {
+            rp[w] = cp[i];
+            cp[i] = rp[(w - (uint32_t) d) & compMask];
+            w = (w + 1) & compMask;
+        }
+    }
+    compIdx[engineIdx] = (idx + (uint32_t) len) & compMask;
+}
+
 void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -73,57 +132,107 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     const int totalSamples = buffer.getNumSamples();
 
+    auto desiredEngine = [this]
+    {
+        return engineParam != nullptr
+                   ? juce::jlimit (0, (int) engines.size() - 1, (int) std::lround (engineParam->load()))
+                   : activeEngine;
+    };
+
     // Resume from bypass with a fade-in on the current selection.
     if (wasBypassed)
     {
         wasBypassed = false;
-        activeEngine = engineParam != nullptr
-                           ? juce::jlimit (0, (int) engines.size() - 1, (int) std::lround (engineParam->load()))
-                           : activeEngine;
+        activeEngine = desiredEngine();
         switchState = Switch::fadeIn;
         fadeRemaining = fadeInLen;
     }
 
-    // Engine-switch state machine: selector is read block-quantized, and only
-    // in the stable state — an in-progress transition always completes first.
-    if (switchState == Switch::stable && engineParam != nullptr)
+    // Selector is read block-quantized and only in the stable state — an
+    // in-progress transition always completes first (flap guard).
+    if (switchState == Switch::stable && desiredEngine() != activeEngine)
     {
-        const int desired = juce::jlimit (0, (int) engines.size() - 1,
-                                          (int) std::lround (engineParam->load()));
-        if (desired != activeEngine)
-        {
-            switchState = Switch::fadeOut;
-            fadeRemaining = fadeOutLen;
-        }
+        switchState = Switch::fadeOut;
+        fadeRemaining = fadeOutLen;
     }
 
-    active().beginBlock (readTransport());
+    const host::TransportInfo transport = readTransport();
+
     if (totalSamples == 0)
     {
-        active().processChunk (buffer, midi);   // keep MIDI note state coherent
+        // Keep MIDI note state coherent. Ownership goes to the currently
+        // active engine; notes arriving during a fade-out die with the reset
+        // (the documented held-notes-drop rule).
+        active().beginBlock (transport);
+        active().processChunk (buffer, midi);
         return;
     }
 
-    // Render into a stereo buffer even if the host gave us mono, processing in
-    // chunks no larger than what prepareToPlay promised.
+    // Render into a stereo buffer even if the host gave us mono. The block is
+    // processed as a sequence of segments bounded by BOTH the prepared chunk
+    // size and the remaining fade length (audit fix 3): a fade-out can
+    // complete, reset + swap engines, and fade the incoming engine in within
+    // this same host block, and each segment's MIDI goes to the engine that
+    // is actually rendering it.
     const int maxChunk = renderBuffer.getNumSamples();
+    const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     int offset = 0;
     while (offset < totalSamples)
     {
-        const int len = juce::jmin (maxChunk, totalSamples - offset);
+        int len = juce::jmin (maxChunk, totalSamples - offset);
+        if (switchState != Switch::stable)
+            len = juce::jmin (len, juce::jmax (1, fadeRemaining));
+
+        // Segment-local transport: ppq advanced to the segment start so
+        // synced LFOs keep moving inside oversized blocks (audit fix 6).
+        host::TransportInfo t = transport;
+        if (t.hasPpq && offset > 0)
+            t.ppq += (double) offset / sr * (t.bpm / 60.0);
+
         renderBuffer.clear();
         juce::AudioBuffer<float> chunk (renderBuffer.getArrayOfWritePointers(), 2, 0, len);
 
+        active().beginBlock (t);
         if (offset == 0 && len == totalSamples)
         {
-            active().processChunk (chunk, midi);
+            active().processChunk (chunk, midi);   // fast path: no MIDI copy
         }
         else
         {
-            // Oversized host block: shift this chunk's MIDI into local time.
-            chunkMidi.clear();
-            chunkMidi.addEvents (midi, offset, len, -offset);
+            copyMidiRange (midi, offset, len);
             active().processChunk (chunk, chunkMidi);
+        }
+
+        applyLatencyComp (activeEngine, chunk, len);
+
+        if (switchState != Switch::stable)
+        {
+            const bool out = switchState == Switch::fadeOut;
+            const float fadeLen = (float) (out ? fadeOutLen : fadeInLen);
+            for (int i = 0; i < len; ++i)
+            {
+                const float remain = juce::jlimit (0.0f, 1.0f, (float) (fadeRemaining - i) / fadeLen);
+                const float g = out ? remain : 1.0f - remain;
+                for (int ch = 0; ch < 2; ++ch)
+                    chunk.getWritePointer (ch)[i] *= g;
+            }
+            fadeRemaining -= len;
+            if (fadeRemaining <= 0)
+            {
+                if (out)
+                {
+                    active().reset();
+                    compRing[activeEngine].clear();   // bounded: tiny ring
+                    compIdx[activeEngine] = 0;
+                    activeEngine = desiredEngine();
+                    switchState = Switch::fadeIn;
+                    fadeRemaining = fadeInLen;
+                }
+                else
+                {
+                    switchState = Switch::stable;
+                }
+            }
         }
 
         if (buffer.getNumChannels() >= 2)
@@ -139,39 +248,6 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         offset += len;
     }
     midi.clear();
-
-    // Apply the transition fade to the finished block (post everything).
-    if (switchState != Switch::stable)
-    {
-        const bool out = switchState == Switch::fadeOut;
-        for (int i = 0; i < totalSamples; ++i)
-        {
-            const float progress = 1.0f - (float) juce::jmax (0, fadeRemaining - i)
-                                          / (float) (out ? fadeOutLen : fadeInLen);
-            const float g = out ? 1.0f - progress : progress;
-            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-                buffer.getWritePointer (ch)[i] *= g;
-        }
-        fadeRemaining -= totalSamples;
-
-        if (fadeRemaining <= 0)
-        {
-            if (out)
-            {
-                active().reset();
-                activeEngine = engineParam != nullptr
-                                   ? juce::jlimit (0, (int) engines.size() - 1,
-                                                   (int) std::lround (engineParam->load()))
-                                   : activeEngine;
-                switchState = Switch::fadeIn;
-                fadeRemaining = fadeInLen;
-            }
-            else
-            {
-                switchState = Switch::stable;
-            }
-        }
-    }
 
     if (buffer.getNumChannels() >= 2)
         scope.push (buffer.getReadPointer (0), buffer.getReadPointer (1), totalSamples);
@@ -196,8 +272,12 @@ void FogbankProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, j
 
 void FogbankProcessor::reset()
 {
-    for (auto* e : engines)
-        e->reset();
+    for (size_t e = 0; e < engines.size(); ++e)
+    {
+        engines[e]->reset();
+        compRing[e].clear();   // bounded: tiny alignment rings
+        compIdx[e] = 0;
+    }
     switchState = Switch::stable;
 }
 

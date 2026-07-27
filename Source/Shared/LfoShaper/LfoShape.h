@@ -110,23 +110,54 @@ struct LfoShape
         return t;
     }
 
+    // Hardened parse (audit fix 7): serialized trees are untrusted. Bounded
+    // point count, finite-value requirement, clamped ranges, whitelisted grid
+    // sizes and strictly increasing point times.
     static LfoShape fromTree (const juce::ValueTree& t)
     {
         LfoShape s;
         s.points.clear();
-        s.gridDivisions = (int) t.getProperty ("grid", 0);
+
+        const int grid = (int) t.getProperty ("grid", 0);
+        s.gridDivisions = (grid == 4 || grid == 8 || grid == 16 || grid == 32) ? grid : 0;
+
+        int taken = 0;
         for (auto pt : t)
-            if (pt.hasType ("PT"))
-                s.points.push_back ({ (float) pt.getProperty ("t"), (float) pt.getProperty ("v"),
-                                      (float) pt.getProperty ("c") });
-        if (s.points.size() < 2)
-            s = LfoShape();
-        // Canonicalize: sorted, endpoints locked, capped.
+        {
+            if (! pt.hasType ("PT"))
+                continue;
+            if (taken >= maxPoints)
+                break;                                    // bounded parse
+            const float tt = (float) (double) pt.getProperty ("t");
+            const float vv = (float) (double) pt.getProperty ("v");
+            const float cc = (float) (double) pt.getProperty ("c");
+            if (! (std::isfinite (tt) && std::isfinite (vv) && std::isfinite (cc)))
+                continue;                                 // reject NaN/Inf points
+            s.points.push_back ({ juce::jlimit (0.0f, 1.0f, tt),
+                                  juce::jlimit (0.0f, 1.0f, vv),
+                                  juce::jlimit (-1.0f, 1.0f, cc) });
+            ++taken;
+        }
+
+        if ((int) s.points.size() < 2)
+            return LfoShape();                            // default flat shape
+
+        // Canonicalize: sorted (all-finite -> valid ordering), STRICTLY
+        // increasing times (duplicates dropped), locked endpoints.
         std::sort (s.points.begin(), s.points.end(),
                    [] (const LfoPoint& a, const LfoPoint& b) { return a.time < b.time; });
-        while ((int) s.points.size() > maxPoints) s.points.pop_back();
-        s.points.front().time = 0.0f;
-        s.points.back().time = 1.0f;
+        std::vector<LfoPoint> clean;
+        clean.reserve (s.points.size());
+        for (auto& p : s.points)
+            if (clean.empty() || p.time > clean.back().time + 1.0e-5f)
+                clean.push_back (p);
+        if ((int) clean.size() < 2)
+            return LfoShape();
+        clean.front().time = 0.0f;
+        clean.back().time = 1.0f;
+        const int keptGrid = s.gridDivisions;
+        s.points = std::move (clean);
+        s.gridDivisions = keptGrid;
         return s;
     }
 };
