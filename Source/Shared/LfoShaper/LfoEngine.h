@@ -89,6 +89,11 @@ public:
             return;
         table = publisher->acquire();
 
+        // value() advances the output smoother once per chunk: compound the
+        // per-sample 5 ms coefficient over this chunk's length so the time
+        // constant is honored regardless of host block size.
+        blockCoef = 1.0f - std::pow (1.0f - smoothCoef, (float) juce::jmax (1, numSamples));
+
         const bool sync = syncParam != nullptr && syncParam->load() >= 0.5f;
         const int  mode = modeParam != nullptr ? (int) std::lround (modeParam->load()) : 0;
 
@@ -131,7 +136,7 @@ public:
         const int i0 = juce::jlimit (0, lutSize - 2, (int) pos);
         const float fr = pos - (float) i0;
         const float raw = table[i0] + fr * (table[i0 + 1] - table[i0]);
-        smoothed += smoothCoef * (raw - smoothed);
+        smoothed += blockCoef * (raw - smoothed);
         return smoothed;
     }
     float valueBipolar() { return 2.0f * value() - 1.0f; }
@@ -148,7 +153,7 @@ private:
     std::atomic<float>* divParam = nullptr;
     std::atomic<float>* modeParam = nullptr;
     double phase = 0.0, fs = 48000.0;
-    float smoothed = 0.5f, smoothCoef = 0.01f;
+    float smoothed = 0.5f, smoothCoef = 0.01f, blockCoef = 0.01f;
     std::atomic<float> phaseForGui { 0.0f };
 };
 

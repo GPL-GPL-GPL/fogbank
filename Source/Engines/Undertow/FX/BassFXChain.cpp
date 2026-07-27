@@ -183,6 +183,18 @@ void BassFXChain::process (juce::AudioBuffer<float>& subMono, juce::AudioBuffer<
         const size_t upLen = up.getNumSamples();
         float* upL = up.getChannelPointer (0);
         float* upR = up.getChannelPointer (1);
+
+        // Identity at zero drive (the fog FXChain precedent): once the smoothed
+        // gain has converged to unity, skip the shaper — the oversampler still
+        // runs so latency stays constant. Smoothers advance by the block.
+        if (driveLinTarget <= 1.001f && driveLinSm <= 1.002f && modeXf >= 1.0f)
+        {
+            const float bc = 1.0f - std::pow (1.0f - smoothUp, (float) upLen);
+            driveLinSm += bc * (driveLinTarget - driveLinSm);
+            makeupSm += bc * (makeupTarget - makeupSm);
+            modePrev = modeCur;
+        }
+        else
         for (size_t i = 0; i < upLen; ++i)
         {
             driveLinSm += smoothUp * (driveLinTarget - driveLinSm);

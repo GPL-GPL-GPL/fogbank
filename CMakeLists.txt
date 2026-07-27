@@ -83,3 +83,21 @@ target_link_libraries(FogbankStress PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
+
+# Offline bench passes (plan step S10): alias sweep, legato hammering, sub
+# null / side-energy, one-shot LFO hold. Hard thresholds; exit 0 = pass.
+juce_add_console_app(FogbankBench PRODUCT_NAME "FogbankBench")
+target_sources(FogbankBench PRIVATE
+    Tests/BenchMain.cpp
+    ${FOG_COMMON_SOURCES})
+target_include_directories(FogbankBench PRIVATE Source)
+target_compile_definitions(FogbankBench PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(FogbankBench PRIVATE
+    juce::juce_audio_utils
+    juce::juce_dsp
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags)
