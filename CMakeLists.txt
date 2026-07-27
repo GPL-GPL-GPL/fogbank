@@ -21,7 +21,7 @@ juce_add_plugin(Fogbank
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Instrument Synth)
 
-target_sources(Fogbank PRIVATE
+set(FOG_COMMON_SOURCES
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Params.cpp
@@ -33,7 +33,10 @@ target_sources(Fogbank PRIVATE
     Source/Presets/FactoryPresets.cpp
     Source/Presets/PresetManager.cpp
     Source/GUI/FogLookAndFeel.cpp
-    Source/GUI/FogVisualizer.cpp)
+    Source/GUI/FogVisualizer.cpp
+    Source/Shared/Widgets.cpp)
+
+target_sources(Fogbank PRIVATE ${FOG_COMMON_SOURCES})
 
 target_include_directories(Fogbank PRIVATE Source)
 
@@ -59,18 +62,7 @@ target_link_libraries(Fogbank
 juce_add_console_app(FogbankStress PRODUCT_NAME "FogbankStress")
 target_sources(FogbankStress PRIVATE
     Tests/StressMain.cpp
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp
-    Source/Params.cpp
-    Source/Engine/CombSection.cpp
-    Source/Engine/Voice.cpp
-    Source/Engine/SynthEngine.cpp
-    Source/FX/EnsembleChorus.cpp
-    Source/FX/FXChain.cpp
-    Source/Presets/FactoryPresets.cpp
-    Source/Presets/PresetManager.cpp
-    Source/GUI/FogLookAndFeel.cpp
-    Source/GUI/FogVisualizer.cpp)
+    ${FOG_COMMON_SOURCES})
 target_include_directories(FogbankStress PRIVATE Source)
 target_compile_definitions(FogbankStress PRIVATE
     JUCE_WEB_BROWSER=0
