@@ -1,7 +1,17 @@
-# The Fogbank Guide
+# The Boxworks Guide
 
 *A manual and a sound-design lesson in one. Read it top to bottom once, then keep
 it open while you turn knobs.*
+
+**Boxworks is one plugin containing two instruments.** The tabs in the header
+switch engines: **FOGBANK** (pads and foghorns — Part I of this guide) and
+**UNDERTOW** (bass — Part II). Each engine keeps its own settings and its own
+preset list; switching never disturbs the other engine's state. Part III
+covers the drawable LFOs both engines share.
+
+---
+
+# Part I — FOGBANK
 
 ---
 
@@ -222,7 +232,108 @@ Fb1 +90 makes the comb ring the pitch. The comb *is* the note (Signal Lamp).
 
 ---
 
-## 6. Coming later (already scoped)
+---
 
-BPM-synced LFO rates and glide (via Live's tempo), release-triggered pitch
-droop (true end-of-blast fall), wavetable banks, MPE per-note expression.
+# Part II — UNDERTOW
+
+*The bass engine: concentrated low end with spacey, wide, crunchy, airy mids
+and highs.*
+
+## 1. The idea: two lanes
+
+Every note renders through **two independent signal lanes** that only meet at
+the very end:
+
+```
+SUB lane:  pure sine (+ harmonics knob) → warm drive → its own envelope
+           → ALWAYS MONO, low-passed at the Split — the concentrated low end
+TOP lane:  morphing wavetable × unison → high-passed at the Split → filter
+           → crunch drive → chorus → ping-pong delay → width → air → reverb
+           — everything characterful, wide, and crunchy lives here
+```
+
+The **Split** knob (80–250 Hz) is the border. Nothing stereo, detuned, or
+distorted ever touches the frequencies below it — that structural discipline
+is why the low end stays solid on any speaker. The sub starts every fresh note
+at phase zero, so every hit lands identically.
+
+## 2. Section by section
+
+- **SUB** — `Level`, `Harmonics` (2nd/3rd harmonic blend: helps small
+  speakers *imply* the fundamental), `Drive` (warm, even-harmonic, never
+  harsh), and its own ADSR — tight by default while the top can bloom.
+- **SPLIT + CLICK** — the crossover, plus the attack click: a tuned noise
+  burst + pitched blip that makes bass read on laptop speakers. `Tone` and
+  `Decay` shape it from soft thump to hard knock.
+- **TOP · WAVETABLE** — `Table` picks a family: **Glass** (bell/metallic),
+  **Talk** (vowel formants), **Reese** (the classic thick morph — default),
+  **Fold** (pre-crunched). `Morph` scans through 64 frames — this is the knob
+  the drawable LFOs love. `Octave` sits the top +7 to +24 semitones above the
+  sub. Unison (≤5 voices) with detune/spread — all safely above the Split.
+- **FILTER** — lowpass on the top lane with envelope (`Mod` rows) and
+  keytracking.
+- **PITCH** — `Drop` + `Drop Time` = the 808 pitch drop (whole voice drops
+  together, up to 48 semitones). `Glide` + `Trigger` (Legato/Retrig) control
+  the mono playing feel: Legato = overlapping notes slide without
+  retriggering; Retrig = every note restarts envelopes (from their current
+  level — never a click).
+- **FX** — `Crunch` + `Character` (Soft = warm tanh, Clip = aggressive
+  digital, Fold = metallic wavefolding — all oversampled), ensemble chorus,
+  tempo-synced **ping-pong delay** (the "space" of the engine), reverb (its
+  low end is filtered out so it never muddies the sub), `Air` shelf + shimmer
+  noise, width (top lane only), output.
+
+## 3. Macros
+
+| Macro | What it does | Reach for it when |
+|---|---|---|
+| **WEIGHT** | Sub up, harmonics up, a short pitch-drop "knock", more click | The low end should hit harder |
+| **MORPH** | Scans the wavetable position | The top should move |
+| **CRUNCH** | Drive toward 18 dB+, slight brightening | Grit |
+| **AIR** | Shelf + shimmer noise + brightness | The top should sparkle over the sub |
+| **SPACE** | Delay + reverb + width + chorus | Dry stab → produced record |
+| **SLIDE** | Glide + lazier drop | 303/lazy-808 playing feel |
+
+## 4. Recipes
+
+**An 808 from Init Deep Clean:** WEIGHT to 0.6 → `Drop` 24 st / 55 ms →
+`Sub Decay` ~1.5 s, `Sustain` 0 → Trigger to Retrig → Click ~0.5. Play C1.
+
+**A neuro growl:** Reese table → open LFO 1, draw a jagged ramp, Sync 1/4,
+Retrig → depth on Morph ~70% and Cutoff ~60% → Crunch 16 dB Fold → play a
+held low note and let the drawn shape do the talking.
+
+**A garage stab:** Talk table, Octave 0, filter ~900 Hz with fast Mod
+envelope, delay 1/8 dotted at ~25%, Amp sustain 0.
+
+---
+
+# Part III — The drawable LFOs
+
+Both engines carry two **drawable LFO slots** (the LFO 1 / LFO 2 buttons).
+Click one to open the editor:
+
+- **Draw**: click empty space to add a point, drag to move, double-click to
+  delete, drag a segment's middle vertically to bend it (exponential curves,
+  like Serum). Right-click for starter shapes (sine, saws, square, random
+  steps) and grid snap (4/8/16/32).
+- **Rate/Sync**: free Hz, or synced to Live's tempo from 8 bars to 1/32 with
+  dotted and triplet values. Synced free-running LFOs lock to the timeline —
+  loop playback always lands the same.
+- **Mode** is the big one:
+  - **Free** — runs continuously; pad motion, slow evolution.
+  - **Retrig** — restarts every note; rhythmic, per-note movement.
+  - **One-Shot** — plays your shape once per note and holds its end value:
+    **a drawable envelope**. Draw a swoop, route it to Morph or Cutoff, and
+    every note performs that gesture.
+- **Depths**: each slot has fixed destinations with bipolar depth knobs —
+  Fogbank: Cutoff, Comb Mix, Comb Damp, Wave morph, Drift. Undertow LFO 1:
+  Morph, Cutoff, Pitch; LFO 2: Drive, Width, Sub duck (draw your own
+  sidechain pump!). Depths are automatable in Live; the drawn shape itself
+  saves with your project and presets.
+
+## Coming later (already scoped)
+
+Organic core (drop a recording in as the exciter; per-note humanization; tape
+wear), release-triggered pitch droop, wavetables for Fogbank, MPE, per-voice
+LFO phase.
