@@ -8,7 +8,7 @@ FogbankProcessor::FogbankProcessor()
       apvts (*this, nullptr, "FogbankState", createParameterLayout()),
       presets (apvts)
 {
-    apvts.state.setProperty ("schemaVersion", 1, nullptr);
+    apvts.state.setProperty ("schemaVersion", 2, nullptr);   // v2: fog_-namespaced param IDs
 }
 
 void FogbankProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)

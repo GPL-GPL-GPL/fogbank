@@ -13,47 +13,51 @@ inline constexpr std::array<float, 9> combRatios {
 inline constexpr std::array<int, 4> unisonCounts { 1, 3, 5, 7 };
 inline constexpr std::array<int, 4> polyChoices { 4, 8, 12, 16 };
 
+// Parameter IDs are namespaced per engine ("fog_" = the Fogbank engine) so a
+// future multi-engine host binary can declare the union of all engines'
+// parameters without collisions. IDs are a host-facing contract: never reuse
+// or rename once shipped.
 namespace id
 {
     // Oscillators
-    inline constexpr auto oscAWave  = "oscA_wave";   inline constexpr auto oscARatio = "oscA_ratio";
-    inline constexpr auto oscAFine  = "oscA_fine";   inline constexpr auto oscALevel = "oscA_level";
-    inline constexpr auto oscBWave  = "oscB_wave";   inline constexpr auto oscBRatio = "oscB_ratio";
-    inline constexpr auto oscBFine  = "oscB_fine";   inline constexpr auto oscBLevel = "oscB_level";
-    inline constexpr auto oscCWave  = "oscC_wave";   inline constexpr auto oscCRatio = "oscC_ratio";
-    inline constexpr auto oscCFine  = "oscC_fine";   inline constexpr auto oscCLevel = "oscC_level";
-    inline constexpr auto noiseLevel = "noise_level";
+    inline constexpr auto oscAWave  = "fog_oscA_wave";   inline constexpr auto oscARatio = "fog_oscA_ratio";
+    inline constexpr auto oscAFine  = "fog_oscA_fine";   inline constexpr auto oscALevel = "fog_oscA_level";
+    inline constexpr auto oscBWave  = "fog_oscB_wave";   inline constexpr auto oscBRatio = "fog_oscB_ratio";
+    inline constexpr auto oscBFine  = "fog_oscB_fine";   inline constexpr auto oscBLevel = "fog_oscB_level";
+    inline constexpr auto oscCWave  = "fog_oscC_wave";   inline constexpr auto oscCRatio = "fog_oscC_ratio";
+    inline constexpr auto oscCFine  = "fog_oscC_fine";   inline constexpr auto oscCLevel = "fog_oscC_level";
+    inline constexpr auto noiseLevel = "fog_noise_level";
     // Unison / pitch
-    inline constexpr auto uniCount  = "uni_count";   inline constexpr auto uniDetune = "uni_detune";
-    inline constexpr auto uniSpread = "uni_spread";  inline constexpr auto glideTime = "glide_time";
+    inline constexpr auto uniCount  = "fog_uni_count";   inline constexpr auto uniDetune = "fog_uni_detune";
+    inline constexpr auto uniSpread = "fog_uni_spread";  inline constexpr auto glideTime = "fog_glide_time";
     // Comb
-    inline constexpr auto comb1Ratio = "comb1_ratio"; inline constexpr auto comb1Fb = "comb1_fb";
-    inline constexpr auto comb2Ratio = "comb2_ratio"; inline constexpr auto comb2Fb = "comb2_fb";
-    inline constexpr auto combDamp  = "comb_damp";   inline constexpr auto combTrack = "comb_track";
-    inline constexpr auto combMix   = "comb_mix";    inline constexpr auto combRoute = "comb_route";
+    inline constexpr auto comb1Ratio = "fog_comb1_ratio"; inline constexpr auto comb1Fb = "fog_comb1_fb";
+    inline constexpr auto comb2Ratio = "fog_comb2_ratio"; inline constexpr auto comb2Fb = "fog_comb2_fb";
+    inline constexpr auto combDamp  = "fog_comb_damp";   inline constexpr auto combTrack = "fog_comb_track";
+    inline constexpr auto combMix   = "fog_comb_mix";    inline constexpr auto combRoute = "fog_comb_route";
     // Filter
-    inline constexpr auto fltCutoff = "flt_cutoff";  inline constexpr auto fltReso  = "flt_reso";
-    inline constexpr auto fltTrack  = "flt_track";   inline constexpr auto fltEnv   = "flt_env";
+    inline constexpr auto fltCutoff = "fog_flt_cutoff";  inline constexpr auto fltReso  = "fog_flt_reso";
+    inline constexpr auto fltTrack  = "fog_flt_track";   inline constexpr auto fltEnv   = "fog_flt_env";
     // Envelopes
-    inline constexpr auto ampA = "amp_a"; inline constexpr auto ampD = "amp_d";
-    inline constexpr auto ampS = "amp_s"; inline constexpr auto ampR = "amp_r";
-    inline constexpr auto modA = "mod_a"; inline constexpr auto modD = "mod_d";
-    inline constexpr auto modS = "mod_s"; inline constexpr auto modR = "mod_r";
-    inline constexpr auto penvAmt = "penv_amt"; inline constexpr auto penvTime = "penv_time";
+    inline constexpr auto ampA = "fog_amp_a"; inline constexpr auto ampD = "fog_amp_d";
+    inline constexpr auto ampS = "fog_amp_s"; inline constexpr auto ampR = "fog_amp_r";
+    inline constexpr auto modA = "fog_mod_a"; inline constexpr auto modD = "fog_mod_d";
+    inline constexpr auto modS = "fog_mod_s"; inline constexpr auto modR = "fog_mod_r";
+    inline constexpr auto penvAmt = "fog_penv_amt"; inline constexpr auto penvTime = "fog_penv_time";
     // LFOs
-    inline constexpr auto driftRate = "drift_rate"; inline constexpr auto driftDepth = "drift_depth";
-    inline constexpr auto vibRate   = "vib_rate";   inline constexpr auto vibDepth   = "vib_depth";
+    inline constexpr auto driftRate = "fog_drift_rate"; inline constexpr auto driftDepth = "fog_drift_depth";
+    inline constexpr auto vibRate   = "fog_vib_rate";   inline constexpr auto vibDepth   = "fog_vib_depth";
     // FX
-    inline constexpr auto fxDrive = "fx_drive";
-    inline constexpr auto choRate = "cho_rate"; inline constexpr auto choDepth = "cho_depth";
-    inline constexpr auto choMix  = "cho_mix";  inline constexpr auto fxWidth  = "fx_width";
-    inline constexpr auto revSize = "rev_size"; inline constexpr auto revDamp  = "rev_damp";
-    inline constexpr auto revMix  = "rev_mix";  inline constexpr auto outGain  = "out_gain";
+    inline constexpr auto fxDrive = "fog_fx_drive";
+    inline constexpr auto choRate = "fog_cho_rate"; inline constexpr auto choDepth = "fog_cho_depth";
+    inline constexpr auto choMix  = "fog_cho_mix";  inline constexpr auto fxWidth  = "fog_fx_width";
+    inline constexpr auto revSize = "fog_rev_size"; inline constexpr auto revDamp  = "fog_rev_damp";
+    inline constexpr auto revMix  = "fog_rev_mix";  inline constexpr auto outGain  = "fog_out_gain";
     // Macros + global
-    inline constexpr auto macHollow = "mac_hollow"; inline constexpr auto macBloom = "mac_bloom";
-    inline constexpr auto macSpread = "mac_spread"; inline constexpr auto macDrift = "mac_drift";
-    inline constexpr auto macAir    = "mac_air";    inline constexpr auto macSag   = "mac_sag";
-    inline constexpr auto poly      = "poly";
+    inline constexpr auto macHollow = "fog_mac_hollow"; inline constexpr auto macBloom = "fog_mac_bloom";
+    inline constexpr auto macSpread = "fog_mac_spread"; inline constexpr auto macDrift = "fog_mac_drift";
+    inline constexpr auto macAir    = "fog_mac_air";    inline constexpr auto macSag   = "fog_mac_sag";
+    inline constexpr auto poly      = "fog_poly";
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
