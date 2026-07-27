@@ -11,7 +11,7 @@ namespace fog
 struct Knob : public juce::Component
 {
     Knob (juce::AudioProcessorValueTreeState& apvts, const char* paramId,
-          const juce::String& name, bool isMacro);
+          const juce::String& name, const juce::String& tooltip, bool isMacro);
     void resized() override;
 
     juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
@@ -22,7 +22,8 @@ struct Knob : public juce::Component
 // A labelled combo bound to one APVTS choice parameter.
 struct Choice : public juce::Component
 {
-    Choice (juce::AudioProcessorValueTreeState& apvts, const char* paramId, const juce::String& name);
+    Choice (juce::AudioProcessorValueTreeState& apvts, const char* paramId,
+            const juce::String& name, const juce::String& tooltip);
     void resized() override;
 
     juce::ComboBox box;
@@ -51,8 +52,11 @@ public:
 
 private:
 
-    void addKnob (std::unique_ptr<Knob>& slot, const char* paramId, const juce::String& name, bool macro = false);
-    void addChoice (std::unique_ptr<Choice>& slot, const char* paramId, const juce::String& name);
+    void addKnob (std::unique_ptr<Knob>& slot, const char* paramId, const juce::String& name,
+                  const juce::String& tooltip, bool macro = false);
+    void addChoice (std::unique_ptr<Choice>& slot, const char* paramId, const juce::String& name,
+                    const juce::String& tooltip);
+    void addCaption (const juce::String& text, int x, int y, int w);
     void layout();
 
     FogbankProcessor& proc;
@@ -62,6 +66,8 @@ private:
     FogVisualizer visualizer;
     PanelCanvas panels;
     std::vector<Section> sections;
+    std::vector<std::unique_ptr<juce::Label>> captions;
+    juce::TooltipWindow tooltipWindow { this, 400 };
 
     // Header
     juce::Label title;

@@ -17,6 +17,20 @@ const std::vector<FactoryPreset>& factoryPresets()
         // unison, 30% comb sheen, chorus + reverb.
         { "First Light", {} },
 
+        // Teaching blank slate: one pure sine, no unison, combs and all FX off.
+        // Start here, then add one knob at a time to hear what each does.
+        { "Init (Pure Sine)", {
+            { oscAWave, 0.0f }, { oscAFine, 0.0f },
+            { oscBLevel, 0.0f }, { oscCLevel, 0.0f },
+            { uniCount, 0.0f }, { uniDetune, 0.0f }, { uniSpread, 0.0f },
+            { comb1Fb, 0.0f }, { comb2Fb, 0.0f }, { combMix, 0.0f },
+            { fltCutoff, 20000.0f }, { fltReso, 0.0f }, { fltEnv, 0.0f },
+            { ampA, 5.0f }, { ampD, 300.0f }, { ampR, 400.0f },
+            { driftDepth, 0.0f },
+            { fxDrive, 0.0f }, { choMix, 0.0f }, { revMix, 0.0f },
+            { macHollow, 0.0f }, { macBloom, 0.0f }, { macSpread, 0.0f },
+            { macDrift, 0.0f }, { macAir, 0.0f }, { macSag, 0.0f } } },
+
         { "Glass Cathedral", {
             { oscAWave, 0.3f }, { oscARatio, 6.0f },            // near-sine at 2x
             { oscBWave, 1.0f }, { oscBRatio, 8.0f }, { oscBLevel, 0.5f },   // tri at 3x

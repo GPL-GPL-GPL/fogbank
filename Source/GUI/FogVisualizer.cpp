@@ -54,7 +54,7 @@ void FogVisualizer::paint (juce::Graphics& g)
         band.closeSubPath();
 
         const float glow = juce::jlimit (0.0f, 1.0f, energy * 2.5f);
-        g.setColour (colours::accent.withAlpha (0.05f + 0.10f * glow));
+        g.setColour (colours::accent.withAlpha (0.08f + 0.16f * glow));
         g.fillPath (band);
     }
 
@@ -64,7 +64,7 @@ void FogVisualizer::paint (juce::Graphics& g)
     for (int i = 1; i < numPoints; ++i)
         wave.lineTo (xAt (i), midY - current[(size_t) i] * amp);
 
-    for (auto [w, a] : { std::pair { 7.0f, 0.05f }, { 3.5f, 0.10f }, { 1.5f, 0.35f } })
+    for (auto [w, a] : { std::pair { 8.0f, 0.08f }, { 4.0f, 0.16f }, { 1.6f, 0.55f } })
     {
         g.setColour (colours::accent.withAlpha (a));
         g.strokePath (wave, juce::PathStrokeType (w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));

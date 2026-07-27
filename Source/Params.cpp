@@ -4,12 +4,48 @@ namespace fog
 {
 using APF = juce::AudioParameterFloat;
 using APC = juce::AudioParameterChoice;
+using Attr = juce::AudioParameterFloatAttributes;
 
 static juce::NormalisableRange<float> logRange (float lo, float hi, float mid)
 {
     juce::NormalisableRange<float> r (lo, hi);
     r.setSkewForCentre (mid);
     return r;
+}
+
+//==============================================================================
+// Human-readable value text — shown in knob popups and in the host's
+// automation lanes (Live displays these strings directly).
+
+static Attr fmt (juce::String (*f) (float))
+{
+    return Attr().withStringFromValueFunction ([f] (float v, int) { return f (v); });
+}
+
+static juce::String msText (float v)
+{
+    return v < 1000.0f ? juce::String ((int) std::round (v)) + " ms"
+                       : juce::String (v / 1000.0f, 2) + " s";
+}
+static juce::String hzText (float v)
+{
+    return v < 1000.0f ? juce::String (v, v < 10.0f ? 2 : 0) + " Hz"
+                       : juce::String (v / 1000.0f, 2) + " kHz";
+}
+static juce::String pctText (float v)   { return juce::String ((int) std::round (v)) + " %"; }        // 0..100
+static juce::String pct01Text (float v) { return juce::String ((int) std::round (v * 100.0f)) + " %"; } // 0..1
+static juce::String dbText (float v)    { return (v > 0 ? "+" : "") + juce::String (v, 1) + " dB"; }
+static juce::String centsText (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " ct"; }
+static juce::String semisText (float v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; }
+
+static juce::String waveText (float v)
+{
+    static const char* names[] = { "Sine", "Triangle", "Saw", "Pulse" };
+    const int seg = juce::jlimit (0, 2, (int) v);
+    const float frac = v - (float) seg;
+    if (frac < 0.03f) return names[seg];
+    if (frac > 0.97f) return names[seg + 1];
+    return juce::String (names[seg]) + " > " + names[seg + 1] + "  " + juce::String ((int) std::round (frac * 100)) + " %";
 }
 
 static juce::StringArray ratioStrings (const float* vals, size_t n)
@@ -38,36 +74,36 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     for (auto& b : banks)
     {
         add (std::make_unique<APF> (pid (b.wave),  juce::String (b.label) + " Wave",
-                                    juce::NormalisableRange<float> (0.0f, 3.0f), b.dWave));
+                                    juce::NormalisableRange<float> (0.0f, 3.0f), b.dWave, fmt (waveText)));
         add (std::make_unique<APC> (pid (b.ratio), juce::String (b.label) + " Ratio", oscRatioNames, b.dRatio));
         add (std::make_unique<APF> (pid (b.fine),  juce::String (b.label) + " Fine",
-                                    juce::NormalisableRange<float> (-50.0f, 50.0f), b.dFine));
+                                    juce::NormalisableRange<float> (-50.0f, 50.0f), b.dFine, fmt (centsText)));
         auto lvlRange = juce::NormalisableRange<float> (0.0f, 1.0f); lvlRange.skew = 0.5f;
-        add (std::make_unique<APF> (pid (b.level), juce::String (b.label) + " Level", lvlRange, b.dLevel));
+        add (std::make_unique<APF> (pid (b.level), juce::String (b.label) + " Level", lvlRange, b.dLevel, fmt (pct01Text)));
     }
     {
         auto lvlRange = juce::NormalisableRange<float> (0.0f, 1.0f); lvlRange.skew = 0.5f;
-        add (std::make_unique<APF> (pid (id::noiseLevel), "Noise", lvlRange, 0.0f));
+        add (std::make_unique<APF> (pid (id::noiseLevel), "Noise", lvlRange, 0.0f, fmt (pct01Text)));
     }
 
     add (std::make_unique<APC> (pid (id::uniCount), "Unison", juce::StringArray { "1", "3", "5", "7" }, 2));
-    add (std::make_unique<APF> (pid (id::uniDetune), "Detune", juce::NormalisableRange<float> (0.0f, 50.0f), 18.0f));
-    add (std::make_unique<APF> (pid (id::uniSpread), "Spread", juce::NormalisableRange<float> (0.0f, 100.0f), 70.0f));
-    add (std::make_unique<APF> (pid (id::glideTime), "Glide", logRange (0.0f, 2000.0f, 200.0f), 0.0f));
+    add (std::make_unique<APF> (pid (id::uniDetune), "Detune", juce::NormalisableRange<float> (0.0f, 50.0f), 18.0f, fmt (centsText)));
+    add (std::make_unique<APF> (pid (id::uniSpread), "Spread", juce::NormalisableRange<float> (0.0f, 100.0f), 70.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::glideTime), "Glide", logRange (0.0f, 2000.0f, 200.0f), 0.0f, fmt (msText)));
 
     add (std::make_unique<APC> (pid (id::comb1Ratio), "Comb 1 Ratio", combRatioNames, 3));
-    add (std::make_unique<APF> (pid (id::comb1Fb), "Comb 1 Feedback", juce::NormalisableRange<float> (-100.0f, 100.0f), 55.0f));
+    add (std::make_unique<APF> (pid (id::comb1Fb), "Comb 1 Feedback", juce::NormalisableRange<float> (-100.0f, 100.0f), 55.0f, fmt (pctText)));
     add (std::make_unique<APC> (pid (id::comb2Ratio), "Comb 2 Ratio", combRatioNames, 5));
-    add (std::make_unique<APF> (pid (id::comb2Fb), "Comb 2 Feedback", juce::NormalisableRange<float> (-100.0f, 100.0f), 40.0f));
-    add (std::make_unique<APF> (pid (id::combDamp), "Comb Damping", logRange (500.0f, 18000.0f, 3000.0f), 6000.0f));
-    add (std::make_unique<APF> (pid (id::combTrack), "Comb Keytrack", juce::NormalisableRange<float> (0.0f, 100.0f), 100.0f));
-    add (std::make_unique<APF> (pid (id::combMix), "Comb Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 30.0f));
+    add (std::make_unique<APF> (pid (id::comb2Fb), "Comb 2 Feedback", juce::NormalisableRange<float> (-100.0f, 100.0f), 40.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::combDamp), "Comb Damping", logRange (500.0f, 18000.0f, 3000.0f), 6000.0f, fmt (hzText)));
+    add (std::make_unique<APF> (pid (id::combTrack), "Comb Keytrack", juce::NormalisableRange<float> (0.0f, 100.0f), 100.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::combMix), "Comb Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 30.0f, fmt (pctText)));
     add (std::make_unique<APC> (pid (id::combRoute), "Comb Routing", juce::StringArray { "Parallel", "Series" }, 0));
 
-    add (std::make_unique<APF> (pid (id::fltCutoff), "Cutoff", logRange (20.0f, 20000.0f, 1000.0f), 2800.0f));
-    add (std::make_unique<APF> (pid (id::fltReso), "Resonance", juce::NormalisableRange<float> (0.0f, 100.0f), 15.0f));
-    add (std::make_unique<APF> (pid (id::fltTrack), "Filter Keytrack", juce::NormalisableRange<float> (0.0f, 100.0f), 50.0f));
-    add (std::make_unique<APF> (pid (id::fltEnv), "Filter Env Amt", juce::NormalisableRange<float> (-100.0f, 100.0f), 25.0f));
+    add (std::make_unique<APF> (pid (id::fltCutoff), "Cutoff", logRange (20.0f, 20000.0f, 1000.0f), 2800.0f, fmt (hzText)));
+    add (std::make_unique<APF> (pid (id::fltReso), "Resonance", juce::NormalisableRange<float> (0.0f, 100.0f), 15.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::fltTrack), "Filter Keytrack", juce::NormalisableRange<float> (0.0f, 100.0f), 50.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::fltEnv), "Filter Env Amt", juce::NormalisableRange<float> (-100.0f, 100.0f), 25.0f, fmt (pctText)));
 
     struct EnvDef { const char* pid_; const char* name; float lo, hi, mid, def; };
     const EnvDef envs[] = {
@@ -79,26 +115,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         { id::modR, "Mod Release", 5.0f, 20000.0f, 800.0f, 2500.0f },
     };
     for (auto& e : envs)
-        add (std::make_unique<APF> (pid (e.pid_), e.name, logRange (e.lo, e.hi, e.mid), e.def));
-    add (std::make_unique<APF> (pid (id::ampS), "Amp Sustain", juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f));
-    add (std::make_unique<APF> (pid (id::modS), "Mod Sustain", juce::NormalisableRange<float> (0.0f, 1.0f), 0.4f));
-    add (std::make_unique<APF> (pid (id::penvAmt), "Pitch Env Amt", juce::NormalisableRange<float> (-24.0f, 24.0f), 0.0f));
-    add (std::make_unique<APF> (pid (id::penvTime), "Pitch Env Time", logRange (10.0f, 5000.0f, 500.0f), 600.0f));
+        add (std::make_unique<APF> (pid (e.pid_), e.name, logRange (e.lo, e.hi, e.mid), e.def, fmt (msText)));
+    add (std::make_unique<APF> (pid (id::ampS), "Amp Sustain", juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, fmt (pct01Text)));
+    add (std::make_unique<APF> (pid (id::modS), "Mod Sustain", juce::NormalisableRange<float> (0.0f, 1.0f), 0.4f, fmt (pct01Text)));
+    add (std::make_unique<APF> (pid (id::penvAmt), "Pitch Env Amt", juce::NormalisableRange<float> (-24.0f, 24.0f), 0.0f, fmt (semisText)));
+    add (std::make_unique<APF> (pid (id::penvTime), "Pitch Env Time", logRange (10.0f, 5000.0f, 500.0f), 600.0f, fmt (msText)));
 
-    add (std::make_unique<APF> (pid (id::driftRate), "Drift Rate", logRange (0.05f, 2.0f, 0.3f), 0.25f));
-    add (std::make_unique<APF> (pid (id::driftDepth), "Drift Depth", juce::NormalisableRange<float> (0.0f, 25.0f), 5.0f));
-    add (std::make_unique<APF> (pid (id::vibRate), "Vibrato Rate", logRange (0.1f, 8.0f, 4.0f), 4.5f));
-    add (std::make_unique<APF> (pid (id::vibDepth), "Vibrato Depth", juce::NormalisableRange<float> (0.0f, 50.0f), 0.0f));
+    add (std::make_unique<APF> (pid (id::driftRate), "Drift Rate", logRange (0.05f, 2.0f, 0.3f), 0.25f, fmt (hzText)));
+    add (std::make_unique<APF> (pid (id::driftDepth), "Drift Depth", juce::NormalisableRange<float> (0.0f, 25.0f), 5.0f, fmt (centsText)));
+    add (std::make_unique<APF> (pid (id::vibRate), "Vibrato Rate", logRange (0.1f, 8.0f, 4.0f), 4.5f, fmt (hzText)));
+    add (std::make_unique<APF> (pid (id::vibDepth), "Vibrato Depth", juce::NormalisableRange<float> (0.0f, 50.0f), 0.0f, fmt (centsText)));
 
-    add (std::make_unique<APF> (pid (id::fxDrive), "Saturation", juce::NormalisableRange<float> (0.0f, 24.0f), 4.0f));
-    add (std::make_unique<APF> (pid (id::choRate), "Chorus Rate", logRange (0.05f, 2.0f, 0.5f), 0.4f));
-    add (std::make_unique<APF> (pid (id::choDepth), "Chorus Depth", juce::NormalisableRange<float> (0.0f, 100.0f), 45.0f));
-    add (std::make_unique<APF> (pid (id::choMix), "Chorus Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 30.0f));
-    add (std::make_unique<APF> (pid (id::fxWidth), "Width", juce::NormalisableRange<float> (0.0f, 150.0f), 100.0f));
-    add (std::make_unique<APF> (pid (id::revSize), "Reverb Size", juce::NormalisableRange<float> (0.0f, 100.0f), 65.0f));
-    add (std::make_unique<APF> (pid (id::revDamp), "Reverb Damp", juce::NormalisableRange<float> (0.0f, 100.0f), 50.0f));
-    add (std::make_unique<APF> (pid (id::revMix), "Reverb Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 25.0f));
-    add (std::make_unique<APF> (pid (id::outGain), "Output", juce::NormalisableRange<float> (-60.0f, 12.0f), -6.0f));
+    add (std::make_unique<APF> (pid (id::fxDrive), "Saturation", juce::NormalisableRange<float> (0.0f, 24.0f), 4.0f, fmt (dbText)));
+    add (std::make_unique<APF> (pid (id::choRate), "Chorus Rate", logRange (0.05f, 2.0f, 0.5f), 0.4f, fmt (hzText)));
+    add (std::make_unique<APF> (pid (id::choDepth), "Chorus Depth", juce::NormalisableRange<float> (0.0f, 100.0f), 45.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::choMix), "Chorus Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 30.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::fxWidth), "Width", juce::NormalisableRange<float> (0.0f, 150.0f), 100.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::revSize), "Reverb Size", juce::NormalisableRange<float> (0.0f, 100.0f), 65.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::revDamp), "Reverb Damp", juce::NormalisableRange<float> (0.0f, 100.0f), 50.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::revMix), "Reverb Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 25.0f, fmt (pctText)));
+    add (std::make_unique<APF> (pid (id::outGain), "Output", juce::NormalisableRange<float> (-60.0f, 12.0f), -6.0f, fmt (dbText)));
 
     const std::pair<const char*, float> macros[] = {
         { id::macHollow, 0.15f }, { id::macBloom, 0.2f }, { id::macSpread, 0.3f },
@@ -107,7 +143,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     const char* macroNames[] = { "HOLLOW", "BLOOM", "SPREAD", "DRIFT", "AIR", "SAG" };
     for (int i = 0; i < 6; ++i)
         add (std::make_unique<APF> (pid (macros[i].first), macroNames[i],
-                                    juce::NormalisableRange<float> (0.0f, 1.0f), macros[i].second));
+                                    juce::NormalisableRange<float> (0.0f, 1.0f), macros[i].second, fmt (pct01Text)));
 
     add (std::make_unique<APC> (pid (id::poly), "Voices", juce::StringArray { "4", "8", "12", "16" }, 2));
 

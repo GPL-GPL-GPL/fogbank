@@ -7,7 +7,7 @@ namespace fog
 namespace colours
 {
     const juce::Colour bg        { 0xff0a0e14 };
-    const juce::Colour panel     { 0xcc111a26 };
+    const juce::Colour panel     { 0x99101823 };
     const juce::Colour panelLine { 0x33395a7a };
     const juce::Colour text      { 0xffb8cfe0 };
     const juce::Colour textDim   { 0xff5f7890 };
