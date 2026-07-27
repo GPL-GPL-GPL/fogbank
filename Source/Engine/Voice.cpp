@@ -23,6 +23,10 @@ void Voice::prepare (double sampleRate, int maxBlockSize, uint32_t seed)
     noiseHpCoef = 1.0f - std::exp (-2.0f * 3.14159265f * 80.0f / (float) sampleRate);
     ampEnv.reset();
     modEnv.reset();
+    noiseLp = 0.0f;
+    samplesSinceOn = 0;
+    if (isVoiceActive())
+        clearCurrentNote();   // sample-rate change = hard reset, no stale notes
 }
 
 void Voice::startNote (int midiNote, float velocity, juce::SynthesiserSound*, int pitchWheelPos)
@@ -68,6 +72,9 @@ void Voice::startNote (int midiNote, float velocity, juce::SynthesiserSound*, in
 
     smoothedFreq = 440.0f * std::exp2 ((currentNote - 69.0f) / 12.0f);
     cutoffSmoothed = p.fltCutoffHz;
+    // Compute this note's comb targets BEFORE noteStart so the snap-to-target
+    // lands on the new tuning, not the previous note's.
+    combs.setTargets (smoothedFreq, makeCombParams (p));
     combs.noteStart();
     svf.reset();
     samplesSinceOn = 0;
@@ -83,9 +90,12 @@ void Voice::stopNote (float, bool allowTailOff)
     }
     else
     {
-        // Stolen: fast 5 ms fade, the render loop clears the note when done.
-        ampEnv.fastRelease();
-        modEnv.fastRelease();
+        // JUCE contract: a hard stop must silence and free the voice now.
+        ampEnv.reset();
+        modEnv.reset();
+        combs.noteStart();   // logical clear of ring state (energy -> 0)
+        svf.reset();
+        clearCurrentNote();
     }
 }
 
@@ -98,6 +108,18 @@ void Voice::controllerMoved (int controllerNumber, int newValue)
 {
     if (controllerNumber == 1)
         modWheel = (float) newValue / 127.0f;
+}
+
+CombSection::Params Voice::makeCombParams (const ParamSnapshot& p) const
+{
+    CombSection::Params cp;
+    cp.ratio1 = latched.combRatio1;  cp.fb1 = p.comb1Fb;
+    cp.ratio2 = latched.combRatio2;  cp.fb2 = p.comb2Fb;
+    cp.dampHz = p.combDampHz;
+    cp.keytrack = p.combTrack;
+    cp.mix = p.combMix;
+    cp.series = latched.combSeries;
+    return cp;
 }
 
 void Voice::updateControlRate (int subLen)
@@ -162,14 +184,7 @@ void Voice::updateControlRate (int subLen)
     }
 
     // --- comb targets -------------------------------------------------------
-    CombSection::Params cp;
-    cp.ratio1 = latched.combRatio1;  cp.fb1 = p.comb1Fb;
-    cp.ratio2 = latched.combRatio2;  cp.fb2 = p.comb2Fb;
-    cp.dampHz = p.combDampHz;
-    cp.keytrack = p.combTrack;
-    cp.mix = p.combMix;
-    cp.series = latched.combSeries;
-    combs.setTargets (smoothedFreq, cp);
+    combs.setTargets (smoothedFreq, makeCombParams (p));
 
     // --- filter -------------------------------------------------------------
     const float keyOct = p.fltTrack * (currentNote - 60.0f) / 12.0f;
@@ -190,7 +205,11 @@ void Voice::updateControlRate (int subLen)
 void Voice::renderNextBlock (juce::AudioBuffer<float>& output, int startSample, int numSamples)
 {
     if (! ampEnv.isActive() && combs.wetEnergy() < 3.16e-5f)
+    {
+        if (isVoiceActive())
+            clearCurrentNote();   // never leave a silent voice marked active
         return;
+    }
 
     const auto& p = engine.params();
     const float drive = 1.2f;

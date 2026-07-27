@@ -17,11 +17,26 @@ void CombSection::prepare (double sampleRate, int)
     // and interpolation headroom.
     const auto len = nextPow2 ((uint32_t) std::ceil (fs / 8.0 * 1.01) + 8u);
     for (auto& c : comb)
+    {
         for (auto& l : c.line)
         {
             l.buf.assign (len, 0.0f);
             l.mask = len - 1;
+            l.writeIdx = 0;
+            l.valid = 0;
+            l.dampState = 0.0f;
         }
+        // Hard-reset all smoothed scalar state (sample-rate changes must not
+        // inherit tunings computed at the old rate).
+        c.g = 0.0f; c.gTarget = 0.0f;
+        c.delay[0] = c.delay[1] = c.oldDelay[0] = c.oldDelay[1] = 100.0f;
+        c.delayTarget[0] = c.delayTarget[1] = 100.0f;
+        c.dampCoef = 0.5f; c.wetGain = c.wetGainTarget = 1.0f;
+        c.xfade = 1.0f; c.negative = false;
+    }
+    energy = 0.0f;
+    mixSmoothed = mixTarget;
+    dc[0][0] = dc[0][1] = dc[1][0] = dc[1][1] = 0.0f;
     maxDelay = (float) len - 4.0f;
 
     delaySmoothCoef  = 1.0f - std::exp (-1.0f / (0.010f * (float) fs));
@@ -59,6 +74,17 @@ void CombSection::updateComb (Comb& c, float voiceFreqHz, float ratio, float fbT
     c.gTarget = std::clamp (fbTarget, -0.98f, 0.98f);
     const bool wantNegative = c.gTarget < 0.0f;
 
+    // Polarity change: crossfade to freshly-tuned heads, waiting until the
+    // smoothed feedback has nearly crossed zero so the flip is masked.
+    const bool flipNow = wantNegative != c.negative && c.xfade >= 1.0f && std::abs (c.g) < 0.15f;
+    if (flipNow)
+    {
+        c.oldDelay[0] = c.delay[0];
+        c.oldDelay[1] = c.delay[1];
+        c.xfade = 0.0f;
+        c.negative = wantNegative;
+    }
+
     // Key-tracked comb frequency: log-domain blend between a fixed 220 Hz base
     // and the (smoothed) voice frequency, both scaled by the comb ratio.
     const float fTracked = ratio * std::exp ((1.0f - keytrack) * 5.3936f     // ln(220)
@@ -68,7 +94,9 @@ void CombSection::updateComb (Comb& c, float voiceFreqHz, float ratio, float fbT
     {
         // ~6 cent stereo detune, opposite direction per channel.
         const float f = std::max (8.0f, fTracked * std::exp2 (detuneSign * (ch == 0 ? 6.0f : -6.0f) / 1200.0f));
-        float ideal = wantNegative ? (float) fs / (2.0f * f) : (float) fs / f;
+        // Delay always follows the CURRENT head polarity; the 2x jump only
+        // ever happens via the crossfade above.
+        float ideal = c.negative ? (float) fs / (2.0f * f) : (float) fs / f;
 
         // Compensate the in-loop damping one-pole's phase delay at f so dark
         // (foghorn) settings don't tune flat.  H(z) = a / (1 - (1-a) z^-1)
@@ -81,21 +109,13 @@ void CombSection::updateComb (Comb& c, float voiceFreqHz, float ratio, float fbT
         const float unclamped = ideal;
         ideal = std::clamp (ideal, 4.0f, maxDelay);
         c.delayTarget[ch] = ideal;
+        if (flipNow)
+            c.delay[ch] = ideal;   // new head starts exactly in tune
 
-        // Fade the wet path out as the requested tuning approaches the clamp.
-        if (ch == 0)
-            c.wetGainTarget = std::clamp ((unclamped - 4.0f) * 0.25f, 0.0f, 1.0f);
-    }
-
-    // Polarity change: start a crossfade to freshly-tuned heads.
-    if (wantNegative != c.negative && c.xfade >= 1.0f)
-    {
-        c.oldDelay[0] = c.delay[0];
-        c.oldDelay[1] = c.delay[1];
-        c.xfade = 0.0f;
-        c.negative = wantNegative;
-        c.delay[0] = c.delayTarget[0];
-        c.delay[1] = c.delayTarget[1];
+        // Fade the wet path out as the requested tuning approaches the clamp;
+        // use the worst-case (shorter) channel so both sides are covered.
+        const float wg = std::clamp ((unclamped - 4.0f) * 0.25f, 0.0f, 1.0f);
+        c.wetGainTarget = ch == 0 ? wg : std::min (c.wetGainTarget, wg);
     }
 }
 
@@ -120,6 +140,7 @@ float CombSection::processComb (Comb& c, int ch, float input, float xfadeInc)
     {
         c.g += gSmoothCoef * (c.gTarget - c.g);
         c.wetGain += mixSmoothCoef * (c.wetGainTarget - c.wetGain);
+        c.dampCoef += 0.001f * (dampCoefTarget - c.dampCoef);
         if (c.xfade < 1.0f)
             c.xfade = std::min (1.0f, c.xfade + xfadeInc);
     }
@@ -133,7 +154,6 @@ float CombSection::processComb (Comb& c, int ch, float input, float xfadeInc)
 
     // One-pole damping inside the loop.
     l.dampState += c.dampCoef * (tap - l.dampState);
-    c.dampCoef += 0.001f * (dampCoefTarget - c.dampCoef);
 
     l.write (input + c.g * l.dampState);
 

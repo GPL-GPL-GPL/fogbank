@@ -48,9 +48,11 @@ private:
 
         float read (float delaySamples) const
         {
-            if (valid < (uint32_t) delaySamples + 2u)
+            // buf[writeIdx] holds x[n-1] when this is called (write happens
+            // after read), so x[n-D] lives at writeIdx + 1 - D.
+            if ((float) valid < delaySamples)
                 return 0.0f;        // older than this note — logically silent
-            const float rp = (float) writeIdx - delaySamples;
+            const float rp = (float) writeIdx + 1.0f - delaySamples;
             const int   i0 = (int) std::floor (rp);
             const float fr = rp - (float) i0;
             const float a = buf[(uint32_t) i0 & mask];

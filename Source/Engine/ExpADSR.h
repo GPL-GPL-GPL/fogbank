@@ -17,20 +17,23 @@ public:
 
     void setTimes (float aSec, float dSec, float sLevel, float rSec)
     {
-        aCoef = coefFor (aSec);
-        dCoef = coefFor (dSec);
-        rCoef = coefFor (rSec);
+        // Attack chases 1.2 and snaps at 1.0: it crosses 1.0 when the residual
+        // is 1/6 of the swing, so use ln(6) (not the -60 dB ln(1000)) to make
+        // the displayed attack time the actual time-to-peak.
+        aCoef = coefFor (aSec, 1.7918f);
+        dCoef = coefFor (dSec, 6.9078f);
+        rCoef = coefFor (rSec, 6.9078f);
         sustain = sLevel;
     }
 
     void noteOn()  { stage = Stage::attack; }
     void noteOff() { if (stage != Stage::idle) stage = Stage::release; }
 
-    // Force a fast fade for voice stealing (~5 ms).
+    // Force a fast fade (~5 ms).
     void fastRelease()
     {
         stage = Stage::release;
-        rCoef = coefFor (0.005f);
+        rCoef = coefFor (0.005f, 6.9078f);
     }
 
     void reset() { level = 0.0f; stage = Stage::idle; }
@@ -67,10 +70,10 @@ public:
     }
 
 private:
-    float coefFor (float seconds) const
+    float coefFor (float seconds, float lnRatio) const
     {
-        // err(t) = exp(-t/tau); reach 0.001 (−60 dB) at t = seconds.
-        const float tau = std::max (seconds, 1.0e-4f) / 6.9078f;
+        // err(t) = exp(-t/tau); residual reaches exp(-lnRatio) at t = seconds.
+        const float tau = std::max (seconds, 1.0e-4f) / lnRatio;
         return 1.0f - std::exp (-1.0f / (float) (fs * tau));
     }
 

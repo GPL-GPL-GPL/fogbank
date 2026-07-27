@@ -55,6 +55,13 @@ void Knob::resized()
 
 Choice::Choice (juce::AudioProcessorValueTreeState& apvts, const char* paramId, const juce::String& name)
 {
+    // ComboBoxAttachment maps parameter indices onto existing items — it does
+    // NOT populate the box. Fill it from the parameter's choice list first.
+    if (auto* choiceParam = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (paramId)))
+        box.addItemList (choiceParam->choices, 1);
+    else
+        jassertfalse;   // Choice widgets are only for AudioParameterChoice params
+
     addAndMakeVisible (box);
     label.setText (name, juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centred);

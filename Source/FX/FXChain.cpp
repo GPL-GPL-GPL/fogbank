@@ -29,11 +29,13 @@ void FXChain::setParams (const ParamSnapshot& p)
     widthTarget = p.width;
     gainTarget = juce::Decibels::decibelsToGain (p.outGainDb);
 
+    // juce::Reverb internally scales dryLevel by 2 and wetLevel by 3 — divide
+    // those out so revMix behaves as a true linear mix at unity gain.
     juce::Reverb::Parameters rp;
     rp.roomSize = p.revSize;
     rp.damping = p.revDamp;
-    rp.wetLevel = p.revMix * 0.6f;
-    rp.dryLevel = 1.0f - p.revMix * 0.4f;
+    rp.wetLevel = p.revMix / 3.0f;
+    rp.dryLevel = (1.0f - 0.6f * p.revMix) / 2.0f;
     rp.width = 1.0f;
     rp.freezeMode = 0.0f;
     reverb.setParameters (rp);
@@ -46,16 +48,18 @@ void FXChain::process (juce::AudioBuffer<float>& buffer)
         return;
 
     // --- saturation, 2x oversampled ----------------------------------------
-    if (driveLin > 1.001f)
+    // The oversampler always runs so latency stays constant regardless of the
+    // drive setting; only the nonlinearity is conditional.
     {
         juce::dsp::AudioBlock<float> block (buffer);
         auto up = oversampler.processSamplesUp (block);
-        for (size_t ch = 0; ch < up.getNumChannels(); ++ch)
-        {
-            auto* d = up.getChannelPointer (ch);
-            for (size_t i = 0; i < up.getNumSamples(); ++i)
-                d[i] = std::tanh (driveLin * d[i]) * makeup;
-        }
+        if (driveLin > 1.001f)
+            for (size_t ch = 0; ch < up.getNumChannels(); ++ch)
+            {
+                auto* d = up.getChannelPointer (ch);
+                for (size_t i = 0; i < up.getNumSamples(); ++i)
+                    d[i] = std::tanh (driveLin * d[i]) * makeup;
+            }
         oversampler.processSamplesDown (block);
     }
 
@@ -80,21 +84,22 @@ void FXChain::process (juce::AudioBuffer<float>& buffer)
     else
         reverb.processMono (l, numSamples);
 
-    // --- master gain + soft limiter (+6 dBFS ceiling) + DC blocker ---------
+    // --- master gain -> DC blocker -> soft limiter (+6 dBFS true ceiling) --
     for (int i = 0; i < numSamples; ++i)
     {
         gainSm += smooth * (gainTarget - gainSm);
         for (int ch = 0; ch < 2; ++ch)
         {
             float* d = ch == 0 ? l : r;
-            float y = d[i] * gainSm;
-            y = 2.0f * std::tanh (0.5f * y);           // unity small-signal, saturates at 2.0
+            const float y = d[i] * gainSm;
 
             const float x1 = dcState[ch][0], y1 = dcState[ch][1];
-            const float out = y - x1 + dcR * y1;
+            const float blocked = y - x1 + dcR * y1;
             dcState[ch][0] = y;
-            dcState[ch][1] = out;
-            d[i] = out;
+            dcState[ch][1] = blocked;
+
+            // Last element in the chain: nothing after this can exceed 2.0.
+            d[i] = 2.0f * std::tanh (0.5f * blocked);
         }
     }
 }

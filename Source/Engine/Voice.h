@@ -44,7 +44,7 @@ private:
     static constexpr int maxUnison = 7;
 
     void updateControlRate (int subLen);
-    float renderOscSample (int copy, float wave, float inc, bool active);
+    CombSection::Params makeCombParams (const ParamSnapshot& p) const;
 
     SynthEngine& engine;
 

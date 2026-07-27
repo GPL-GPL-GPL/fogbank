@@ -79,7 +79,9 @@ public:
     {
         const float coef = 1.0f - std::exp (-6.2831853f * rateHz * (float) numSamples / (float) fs);
         value += coef * (nextRand() - value);
-        return value * 3.0f;   // LP kills most of the noise amplitude; rescale toward ±1
+        // LP kills most of the noise amplitude; rescale toward ±1 but keep the
+        // promised bound.
+        return std::clamp (value * 3.0f, -1.0f, 1.0f);
     }
 
 private:

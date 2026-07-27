@@ -16,6 +16,8 @@ void FogbankProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.prepare (sampleRate, samplesPerBlock);
     fx.prepare (sampleRate, samplesPerBlock);
     renderBuffer.setSize (2, juce::jmax (16, samplesPerBlock));
+    chunkMidi.ensureSize (4096);   // oversized-block path must not allocate
+    setLatencySamples (fx.getLatencySamples());
 }
 
 bool FogbankProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -66,12 +68,20 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         juce::AudioBuffer<float> chunk (renderBuffer.getArrayOfWritePointers(), 2, 0, len);
         fx.process (chunk);
 
-        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-            buffer.addFrom (ch, offset, renderBuffer, juce::jmin (ch, 1), 0, len,
-                            buffer.getNumChannels() == 1 ? 0.5f : 1.0f);
+        if (buffer.getNumChannels() >= 2)
+        {
+            buffer.addFrom (0, offset, renderBuffer, 0, 0, len);
+            buffer.addFrom (1, offset, renderBuffer, 1, 0, len);
+        }
+        else
+        {
+            buffer.addFrom (0, offset, renderBuffer, 0, 0, len, 0.5f);
+            buffer.addFrom (0, offset, renderBuffer, 1, 0, len, 0.5f);
+        }
         offset += len;
     }
     midi.clear();
+    wasBypassed = false;
 
     if (buffer.getNumChannels() >= 2)
         scope.push (buffer.getReadPointer (0), buffer.getReadPointer (1), totalSamples);
@@ -81,10 +91,15 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
 void FogbankProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
-    // A synth has no meaningful passthrough: output silence and drop voices so
-    // un-bypassing doesn't resume stale notes.
+    // A synth has no meaningful passthrough: output silence, drop voices, and
+    // clear FX once so un-bypassing doesn't resume stale notes or tails.
     buffer.clear();
     engine.allNotesOff (0, false);
+    if (! wasBypassed)
+    {
+        fx.reset();
+        wasBypassed = true;
+    }
 }
 
 void FogbankProcessor::reset()

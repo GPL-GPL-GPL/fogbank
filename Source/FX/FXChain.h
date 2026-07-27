@@ -16,6 +16,7 @@ public:
     void reset();
     void setParams (const ParamSnapshot& p);
     void process (juce::AudioBuffer<float>& buffer);
+    int  getLatencySamples() const { return (int) std::round (oversampler.getLatencyInSamples()); }
 
 private:
     juce::dsp::Oversampling<float> oversampler { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR };
