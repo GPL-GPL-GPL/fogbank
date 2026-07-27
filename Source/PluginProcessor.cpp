@@ -5,10 +5,11 @@ namespace fog
 {
 FogbankProcessor::FogbankProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "FogbankState", createParameterLayout()),
+      // Root tree type stays "FogbankState" so 1.x saved sets pass the tag check.
+      apvts (*this, nullptr, "FogbankState", host::createHostParameterLayout()),
       presets (apvts)
 {
-    apvts.state.setProperty ("schemaVersion", 2, nullptr);   // v2: fog_-namespaced param IDs
+    apvts.state.setProperty ("schemaVersion", host::currentSchemaVersion, nullptr);
     engineModule.bindParameters (apvts);
 }
 
@@ -128,9 +129,10 @@ void FogbankProcessor::getStateInformation (juce::MemoryBlock& destData)
 
 void FogbankProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
+    // Canonical migrator: every known param is explicitly set (value or
+    // default) — never a bare replaceState that could keep stale values.
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        host::applyStateXml (apvts, *xml);
 }
 
 juce::AudioProcessorEditor* FogbankProcessor::createEditor()

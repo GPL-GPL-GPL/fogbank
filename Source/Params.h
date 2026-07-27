@@ -58,9 +58,17 @@ namespace id
     inline constexpr auto macSpread = "fog_mac_spread"; inline constexpr auto macDrift = "fog_mac_drift";
     inline constexpr auto macAir    = "fog_mac_air";    inline constexpr auto macSag   = "fog_mac_sag";
     inline constexpr auto poly      = "fog_poly";
+    // LFO depth params (slot x destination), versionHint 2
+    inline constexpr auto lfo1Cutoff = "fog_lfo1_cutoff_amt";   inline constexpr auto lfo2Cutoff = "fog_lfo2_cutoff_amt";
+    inline constexpr auto lfo1CombMix = "fog_lfo1_combmix_amt"; inline constexpr auto lfo2CombMix = "fog_lfo2_combmix_amt";
+    inline constexpr auto lfo1CombDamp = "fog_lfo1_combdamp_amt"; inline constexpr auto lfo2CombDamp = "fog_lfo2_combdamp_amt";
+    inline constexpr auto lfo1Wave = "fog_lfo1_wave_amt";       inline constexpr auto lfo2Wave = "fog_lfo2_wave_amt";
+    inline constexpr auto lfo1Drift = "fog_lfo1_driftdepth_amt"; inline constexpr auto lfo2Drift = "fog_lfo2_driftdepth_amt";
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+// Contributes all Fogbank parameters (plus its two LFO slots) to the host's
+// union layout.
+void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout);
 
 // Effective (macro-applied) parameter values for one audio block. Built on the
 // audio thread from the raw APVTS atomics; every value here is a plain float —

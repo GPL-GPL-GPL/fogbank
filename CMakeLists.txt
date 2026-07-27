@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Fogbank VERSION 1.0.0 LANGUAGES C CXX)
+project(Fogbank VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,7 @@ juce_add_plugin(Fogbank
     PLUGIN_MANUFACTURER_CODE Gbbx
     PLUGIN_CODE Fgbk
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Fogbank"
+    PRODUCT_NAME "Boxworks"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -34,7 +34,9 @@ set(FOG_COMMON_SOURCES
     Source/Presets/PresetManager.cpp
     Source/GUI/FogLookAndFeel.cpp
     Source/GUI/FogVisualizer.cpp
-    Source/Shared/Widgets.cpp)
+    Source/Shared/Widgets.cpp
+    Source/Host/HostParams.cpp
+    Source/Engines/Undertow/UndertowParams.cpp)
 
 target_sources(Fogbank PRIVATE ${FOG_COMMON_SOURCES})
 

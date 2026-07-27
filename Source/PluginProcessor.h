@@ -2,6 +2,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Params.h"
+#include "Host/HostParams.h"
 #include "Presets/PresetManager.h"
 #include "Host/ScopeFifo.h"
 #include "Engines/Fogbank/FogbankEngine.h"
@@ -23,7 +24,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "Fogbank"; }
+    const juce::String getName() const override { return "Boxworks"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }

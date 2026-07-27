@@ -1,4 +1,5 @@
 #include "Params.h"
+#include "Shared/LfoShaper/LfoParams.h"
 
 namespace fog
 {
@@ -56,9 +57,8 @@ static juce::StringArray ratioStrings (const float* vals, size_t n)
     return s;
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
 {
-    juce::AudioProcessorValueTreeState::ParameterLayout layout;
     auto oscRatioNames  = ratioStrings (oscRatios.data(),  oscRatios.size());
     auto combRatioNames = ratioStrings (combRatios.data(), combRatios.size());
 
@@ -147,7 +147,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     add (std::make_unique<APC> (pid (id::poly), "Voices", juce::StringArray { "4", "8", "12", "16" }, 2));
 
-    return layout;
+    // LFO slots + depth params (inert until the shaper platform lands).
+    lfo::addSlotParams (layout, "fog_lfo1");
+    lfo::addSlotParams (layout, "fog_lfo2");
+    lfo::addDepthParam (layout, id::lfo1Cutoff,   "LFO1 > Cutoff");
+    lfo::addDepthParam (layout, id::lfo1CombMix,  "LFO1 > Comb Mix");
+    lfo::addDepthParam (layout, id::lfo1CombDamp, "LFO1 > Comb Damp");
+    lfo::addDepthParam (layout, id::lfo1Wave,     "LFO1 > Wave");
+    lfo::addDepthParam (layout, id::lfo1Drift,    "LFO1 > Drift");
+    lfo::addDepthParam (layout, id::lfo2Cutoff,   "LFO2 > Cutoff");
+    lfo::addDepthParam (layout, id::lfo2CombMix,  "LFO2 > Comb Mix");
+    lfo::addDepthParam (layout, id::lfo2CombDamp, "LFO2 > Comb Damp");
+    lfo::addDepthParam (layout, id::lfo2Wave,     "LFO2 > Wave");
+    lfo::addDepthParam (layout, id::lfo2Drift,    "LFO2 > Drift");
 }
 
 //==============================================================================
