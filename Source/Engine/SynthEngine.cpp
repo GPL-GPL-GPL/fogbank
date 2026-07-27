@@ -5,8 +5,13 @@ namespace fog
 SynthEngine::SynthEngine()
 {
     addSound (new FogSound());
+    cachedVoices.reserve (maxVoices);
     for (int i = 0; i < maxVoices; ++i)
-        addVoice (new Voice (*this));
+    {
+        auto* v = new Voice (*this);
+        addVoice (v);
+        cachedVoices.push_back (v);
+    }
 }
 
 void SynthEngine::prepare (double newSampleRate, int maxBlockSize)

@@ -9,15 +9,36 @@ FogbankProcessor::FogbankProcessor()
       presets (apvts)
 {
     apvts.state.setProperty ("schemaVersion", 2, nullptr);   // v2: fog_-namespaced param IDs
+    engineModule.bindParameters (apvts);
 }
 
 void FogbankProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    engine.prepare (sampleRate, samplesPerBlock);
-    fx.prepare (sampleRate, samplesPerBlock);
+    engineModule.prepare (sampleRate, samplesPerBlock);
     renderBuffer.setSize (2, juce::jmax (16, samplesPerBlock));
     chunkMidi.ensureSize (4096);   // oversized-block path must not allocate
-    setLatencySamples (fx.getLatencySamples());
+    setLatencySamples (engineModule.getLatencySamples());
+}
+
+host::TransportInfo FogbankProcessor::readTransport()
+{
+    host::TransportInfo t;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto bpm = pos->getBpm(); bpm.hasValue() && *bpm > 0.0 && std::isfinite (*bpm))
+            {
+                t.bpm = *bpm;
+                t.hasTempo = true;
+            }
+            if (auto ppq = pos->getPpqPosition(); ppq.hasValue() && std::isfinite (*ppq))
+            {
+                t.ppq = *ppq;
+                t.hasPpq = true;
+            }
+            t.isPlaying = pos->getIsPlaying();
+        }
+    return t;
 }
 
 bool FogbankProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -32,15 +53,12 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     buffer.clear();
 
     const int totalSamples = buffer.getNumSamples();
+    engineModule.beginBlock (readTransport());
     if (totalSamples == 0)
     {
-        engine.renderNextBlock (buffer, midi, 0, 0);   // keep MIDI note state coherent
+        engineModule.processChunk (buffer, midi);   // keep MIDI note state coherent
         return;
     }
-
-    reader.buildSnapshot (snapshot);
-    engine.setSnapshot (snapshot);
-    fx.setParams (snapshot);
 
     // Render into a stereo buffer even if the host gave us mono, processing in
     // chunks no larger than what prepareToPlay promised.
@@ -50,23 +68,19 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     {
         const int len = juce::jmin (maxChunk, totalSamples - offset);
         renderBuffer.clear();
+        juce::AudioBuffer<float> chunk (renderBuffer.getArrayOfWritePointers(), 2, 0, len);
 
         if (offset == 0 && len == totalSamples)
         {
-            engine.renderNextBlock (renderBuffer, midi, 0, len);
+            engineModule.processChunk (chunk, midi);
         }
         else
         {
             // Oversized host block: shift this chunk's MIDI into local time.
             chunkMidi.clear();
             chunkMidi.addEvents (midi, offset, len, -offset);
-            engine.renderNextBlock (renderBuffer, chunkMidi, 0, len);
+            engineModule.processChunk (chunk, chunkMidi);
         }
-        engine.advanceVibrato (len);
-
-        // FX operate on a view of the first `len` samples.
-        juce::AudioBuffer<float> chunk (renderBuffer.getArrayOfWritePointers(), 2, 0, len);
-        fx.process (chunk);
 
         if (buffer.getNumChannels() >= 2)
         {
@@ -94,18 +108,16 @@ void FogbankProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, j
     // A synth has no meaningful passthrough: output silence, drop voices, and
     // clear FX once so un-bypassing doesn't resume stale notes or tails.
     buffer.clear();
-    engine.allNotesOff (0, false);
     if (! wasBypassed)
     {
-        fx.reset();
+        engineModule.reset();
         wasBypassed = true;
     }
 }
 
 void FogbankProcessor::reset()
 {
-    engine.allNotesOff (0, false);
-    fx.reset();
+    engineModule.reset();
 }
 
 void FogbankProcessor::getStateInformation (juce::MemoryBlock& destData)

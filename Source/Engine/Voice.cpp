@@ -90,13 +90,17 @@ void Voice::stopNote (float, bool allowTailOff)
     }
     else
     {
-        // JUCE contract: a hard stop must silence and free the voice now.
-        ampEnv.reset();
-        modEnv.reset();
-        combs.noteStart();   // logical clear of ring state (energy -> 0)
-        svf.reset();
-        clearCurrentNote();
+        hardStop();   // JUCE contract: a hard stop silences and frees the voice now
     }
+}
+
+void Voice::hardStop() noexcept
+{
+    ampEnv.reset();
+    modEnv.reset();
+    combs.noteStart();   // logical clear of ring state (energy -> 0), no memsets
+    svf.reset();
+    clearCurrentNote();
 }
 
 void Voice::pitchWheelMoved (int newValue)

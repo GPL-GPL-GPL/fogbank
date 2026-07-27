@@ -2,10 +2,9 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Params.h"
-#include "Engine/SynthEngine.h"
-#include "FX/FXChain.h"
 #include "Presets/PresetManager.h"
 #include "Host/ScopeFifo.h"
+#include "Engines/Fogbank/FogbankEngine.h"
 
 namespace fog
 {
@@ -28,7 +27,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 90.0; }
+    double getTailLengthSeconds() const override { return engineModule.getTailSeconds(); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -44,10 +43,9 @@ public:
     ScopeFifo scope;
 
 private:
-    ParamReader reader { apvts };
-    ParamSnapshot snapshot;
-    SynthEngine engine;
-    FXChain fx;
+    host::TransportInfo readTransport();
+
+    FogbankEngine engineModule;
     juce::AudioBuffer<float> renderBuffer;
     juce::MidiBuffer chunkMidi;
     bool wasBypassed = false;

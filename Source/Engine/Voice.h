@@ -39,6 +39,9 @@ public:
     float currentLevel() const { return ampEnv.getLevel(); }
     juce::int64 noteOnTimestamp() const { return noteOnTime; }
 
+    // Audio-thread hard silence: no locks, no allocation, bounded work.
+    void hardStop() noexcept;
+
 private:
     static constexpr int subBlock = 32;
     static constexpr int maxUnison = 7;

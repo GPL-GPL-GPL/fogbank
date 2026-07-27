@@ -17,6 +17,15 @@ public:
     SynthEngine();
     void prepare (double sampleRate, int maxBlockSize);
 
+    // Audio-thread hard silence for every voice. Never takes the Synthesiser
+    // CriticalSection (allNotesOff does) — uses voice pointers cached at
+    // construction. noexcept, alloc-free, bounded.
+    void hardStopAll() noexcept
+    {
+        for (auto* v : cachedVoices)
+            v->hardStop();
+    }
+
     // Called once per processBlock on the audio thread before rendering.
     void setSnapshot (const ParamSnapshot& s) { snapshot = s; }
     const ParamSnapshot& params() const { return snapshot; }
@@ -35,6 +44,7 @@ protected:
 
 private:
     ParamSnapshot snapshot;
+    std::vector<Voice*> cachedVoices;   // filled in ctor, immutable afterwards
     float vibPhase = 0.0f;
     juce::int64 noteStampCounter = 0;
     double fs = 48000.0;

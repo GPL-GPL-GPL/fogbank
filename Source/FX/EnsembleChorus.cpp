@@ -20,8 +20,9 @@ void EnsembleChorus::prepare (double sampleRate, int)
 
 void EnsembleChorus::reset()
 {
-    for (auto& l : line)
-        std::fill (l.begin(), l.end(), 0.0f);
+    // Logical invalidation, audio-thread safe: reads older than the reset
+    // return silence; no bulk memset.
+    valid = 0;
     lfoPhase = 0.0f;
 }
 
@@ -47,6 +48,7 @@ void EnsembleChorus::process (juce::AudioBuffer<float>& buffer)
         writeIdx = (writeIdx + 1) & mask;
         line[0][writeIdx] = l[i];
         line[1][writeIdx] = r[i];
+        if (valid <= mask) ++valid;
 
         const float depthSamples = depthSm * 0.004f * (float) fs;   // ±4 ms swing
         float wetL = 0.0f, wetR = 0.0f;
@@ -58,6 +60,8 @@ void EnsembleChorus::process (juce::AudioBuffer<float>& buffer)
             const float base = baseDelaysMs[t] * 0.001f * (float) fs;
 
             auto read = [this] (int ch, float delay) {
+                if ((float) valid < delay + 2.0f)
+                    return 0.0f;             // older than the last logical reset
                 const float rp = (float) writeIdx - delay;
                 const int i0 = (int) std::floor (rp);
                 const float fr = rp - (float) i0;

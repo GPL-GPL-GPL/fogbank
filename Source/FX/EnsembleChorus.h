@@ -22,6 +22,7 @@ private:
 
     std::vector<float> line[2];
     uint32_t mask = 0, writeIdx = 0;
+    uint32_t valid = 0;          // samples written since last reset (logical clear)
     float lfoPhase = 0.0f;
     float rate = 0.4f, depthSm = 0.0f, mixSm = 0.3f;
     float depthTarget = 0.45f, mixTarget = 0.3f;
