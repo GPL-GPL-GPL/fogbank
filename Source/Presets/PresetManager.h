@@ -4,6 +4,8 @@
 #include <vector>
 #include <map>
 
+namespace lfo { class LfoShapeStore; }
+
 namespace fog
 {
 struct FactoryPreset
@@ -25,6 +27,8 @@ class PresetManager
 public:
     explicit PresetManager (juce::AudioProcessorValueTreeState& state) : apvts (state) {}
 
+    void setLfoStore (lfo::LfoShapeStore* store) { lfoStore = store; }
+
     juce::StringArray getNamesForEngine (const juce::String& engineId) const;
     int  getCurrentIndex (const juce::String& engineId) const;
     void applyPreset (const juce::String& engineId, int indexInEngineList);
@@ -38,7 +42,10 @@ private:
     static juce::String prefixFor (const juce::String& engineId) { return engineId + "_"; }
     void resetEngineParams (const juce::String& engineId);
 
+    void resetEngineShapes (const juce::String& engineId);
+
     juce::AudioProcessorValueTreeState& apvts;
+    lfo::LfoShapeStore* lfoStore = nullptr;
     std::map<juce::String, int> currentIdx;
 };
 

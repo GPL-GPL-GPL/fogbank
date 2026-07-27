@@ -49,6 +49,9 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     PresetManager presets;
     ScopeFifo scope;
+    lfo::LfoShapeStore lfoStore;
+
+    FogbankEngine& fogbank() { return fogEngine; }
 
     host::EngineModule& active() { return *engines[(size_t) activeEngine]; }
 

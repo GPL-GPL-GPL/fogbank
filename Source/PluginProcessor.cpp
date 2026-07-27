@@ -10,9 +10,12 @@ FogbankProcessor::FogbankProcessor()
       presets (apvts)
 {
     apvts.state.setProperty ("schemaVersion", host::currentSchemaVersion, nullptr);
+    fogEngine.attachLfoStore (lfoStore);
     for (auto* e : engines)
         e->bindParameters (apvts);
     engineParam = apvts.getRawParameterValue (host::id::engine);
+    lfoStore.rebind (apvts.state);
+    presets.setLfoStore (&lfoStore);
 }
 
 void FogbankProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -208,7 +211,18 @@ void FogbankProcessor::setStateInformation (const void* data, int sizeInBytes)
     // Canonical migrator: every known param is explicitly set (value or
     // default) — never a bare replaceState that could keep stale values.
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        host::applyStateXml (apvts, *xml);
+    {
+        if (! host::applyStateXml (apvts, *xml))
+            return;
+
+        // Adopt incoming drawn LFO shapes (absent in pre-v3 states -> defaults).
+        auto existing = apvts.state.getChildWithName ("LFO_SHAPES");
+        if (existing.isValid())
+            apvts.state.removeChild (existing, nullptr);
+        if (auto* shapesXml = xml->getChildByName ("LFO_SHAPES"))
+            apvts.state.appendChild (juce::ValueTree::fromXml (*shapesXml), nullptr);
+        lfoStore.rebind (apvts.state);   // HARD RULE: rebind after every load
+    }
 }
 
 juce::AudioProcessorEditor* FogbankProcessor::createEditor()

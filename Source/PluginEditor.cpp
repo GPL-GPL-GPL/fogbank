@@ -1,10 +1,111 @@
 #include "PluginEditor.h"
 #include "Params.h"
 #include "Host/HostParams.h"
+#include "Shared/LfoShaper/LfoEditorComponent.h"
 
 namespace fog
 {
 static constexpr int designW = 1000, designH = 620;
+
+// Modal-style overlay hosting the large drawable editor + its slot controls
+// and depth knobs. Click outside the card to dismiss.
+class FogLfoOverlay : public juce::Component
+{
+public:
+    FogLfoOverlay (FogbankProcessor& p, int localSlot, std::function<void()> onCloseFn)
+        : proc (p), onClose (std::move (onCloseFn))
+    {
+        const int globalSlot = localSlot;   // fog slots are store slots 0 and 1
+        const juce::String prefix = localSlot == 0 ? "fog_lfo1" : "fog_lfo2";
+
+        title.setText ((localSlot == 0 ? "LFO 1" : "LFO 2") + juce::String ("  \xc2\xb7  drawable modulation"),
+                       juce::dontSendNotification);
+        title.setColour (juce::Label::textColourId, colours::accent);
+        title.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+        addAndMakeVisible (title);
+
+        editor = std::make_unique<lfo::LfoEditorComponent> (
+            proc.lfoStore, globalSlot, proc.fogbank().player (localSlot), colours::accent);
+        addAndMakeVisible (*editor);
+
+        auto slotParam = [&] (const char* suffix) { return (prefix + suffix).toRawUTF8(); };
+        rate = std::make_unique<Knob> (proc.apvts, (prefix + "_rate").toRawUTF8(), "Rate",
+            "LFO speed in Hz (Free mode). In Sync mode the Division applies instead.", false);
+        addAndMakeVisible (*rate);
+        sync = std::make_unique<Choice> (proc.apvts, (prefix + "_sync").toRawUTF8(), "Sync",
+            "Free = Hz rate. Sync = locked to Live's tempo via the Division.");
+        addAndMakeVisible (*sync);
+        div = std::make_unique<Choice> (proc.apvts, (prefix + "_div").toRawUTF8(), "Division",
+            "Tempo division per LFO cycle (dotted = ., triplet = T).");
+        addAndMakeVisible (*div);
+        mode = std::make_unique<Choice> (proc.apvts, (prefix + "_mode").toRawUTF8(), "Mode",
+            "Free = runs continuously. Retrig = restarts every note. One-Shot = plays once per note "
+            "and holds its end value — a drawable envelope.");
+        addAndMakeVisible (*mode);
+        juce::ignoreUnused (slotParam);
+
+        struct D { const char* paramId; const char* name; const char* tip; };
+        const D dests1[] = {
+            { id::lfo1Cutoff, "Cutoff", "Sweeps the filter cutoff (up to ±3 octaves)." },
+            { id::lfo1CombMix, "Comb Mix", "Breathes the comb section in and out." },
+            { id::lfo1CombDamp, "Comb Damp", "Opens/darkens the comb ring (±1.5 oct)." },
+            { id::lfo1Wave, "Wave", "Morphs oscillator A+B waveforms — drawable wave-morphing." },
+            { id::lfo1Drift, "Drift", "Modulates the analog drift depth." } };
+        const D dests2[] = {
+            { id::lfo2Cutoff, "Cutoff", "Sweeps the filter cutoff (up to ±3 octaves)." },
+            { id::lfo2CombMix, "Comb Mix", "Breathes the comb section in and out." },
+            { id::lfo2CombDamp, "Comb Damp", "Opens/darkens the comb ring (±1.5 oct)." },
+            { id::lfo2Wave, "Wave", "Morphs oscillator A+B waveforms — drawable wave-morphing." },
+            { id::lfo2Drift, "Drift", "Modulates the analog drift depth." } };
+        for (auto& d : (localSlot == 0 ? dests1 : dests2))
+        {
+            auto k = std::make_unique<Knob> (proc.apvts, d.paramId, d.name, d.tip, false);
+            addAndMakeVisible (*k);
+            depths.push_back (std::move (k));
+        }
+        setSize (designW, designH);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xaa060a10));   // dim the panel behind
+        g.setColour (juce::Colour (0xf20f1824));
+        g.fillRoundedRectangle (card().toFloat(), 10.0f);
+        g.setColour (colours::accent.withAlpha (0.35f));
+        g.drawRoundedRectangle (card().toFloat().reduced (0.5f), 10.0f, 1.2f);
+    }
+
+    void resized() override
+    {
+        const auto c = card();
+        title.setBounds (c.getX() + 18, c.getY() + 10, 400, 22);
+        editor->setBounds (c.getX() + 18, c.getY() + 38, c.getWidth() - 36, 168);
+        const int rowY = c.getY() + 214;
+        rate->setBounds (c.getX() + 18, rowY, 64, 78);
+        sync->setBounds (c.getX() + 90, rowY + 6, 92, 58);
+        div->setBounds (c.getX() + 186, rowY + 6, 92, 58);
+        mode->setBounds (c.getX() + 282, rowY + 6, 110, 58);
+        for (int i = 0; i < (int) depths.size(); ++i)
+            depths[(size_t) i]->setBounds (c.getX() + 410 + i * 56, rowY, 54, 78);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! card().contains (e.getPosition()))
+            juce::MessageManager::callAsync (onClose);
+    }
+
+private:
+    juce::Rectangle<int> card() const { return { 108, 148, 784, 316 }; }
+
+    FogbankProcessor& proc;
+    std::function<void()> onClose;
+    juce::Label title;
+    std::unique_ptr<lfo::LfoEditorComponent> editor;
+    std::unique_ptr<Knob> rate;
+    std::unique_ptr<Choice> sync, div, mode;
+    std::vector<std::unique_ptr<Knob>> depths;
+};
 
 //==============================================================================
 FogbankPanel::FogbankPanel (FogbankProcessor& p) : proc (p)
@@ -137,8 +238,26 @@ FogbankPanel::FogbankPanel (FogbankProcessor& p) : proc (p)
     addKnob (revDamp, id::revDamp, "Damp", "Reverb high-frequency damping — higher = darker, more distant tail.");
     addKnob (revMix, id::revMix, "Mix", "Reverb wet amount (true linear mix, unity gain at 0%).");
 
+    for (auto* b : { &lfo1Btn, &lfo2Btn })
+    {
+        b->setTooltip ("Open the drawable LFO editor: draw any modulation shape, sync it to Live's "
+                       "tempo, and route it to cutoff, comb character, wave morph, or drift.");
+        addAndMakeVisible (*b);
+    }
+    lfo1Btn.onClick = [this] { openLfoOverlay (0); };
+    lfo2Btn.onClick = [this] { openLfoOverlay (1); };
+
     layout();
     setSize (designW, designH);
+}
+
+void FogbankPanel::openLfoOverlay (int localSlot)
+{
+    lfoOverlay = std::make_unique<FogLfoOverlay> (proc, localSlot,
+                                                  [this] { lfoOverlay.reset(); });
+    addAndMakeVisible (*lfoOverlay);
+    lfoOverlay->setBounds (0, 0, designW, designH);
+    lfoOverlay->toFront (false);
 }
 
 void FogbankPanel::addKnob (std::unique_ptr<Knob>& slot, const char* paramId,
@@ -239,12 +358,14 @@ void FogbankPanel::layout()
     }
 
     sections.push_back ({ { 720, 398, 120, 210 }, "MOTION" });
-    addCaption ("DRIFT", 728, 414, 60);
-    driftRate->setBounds (726, 428, 52, 60);
-    driftDepth->setBounds (782, 428, 52, 60);
-    addCaption ("VIBRATO", 728, 500, 60);
-    vibRate->setBounds (726, 514, 52, 60);
-    vibDepth->setBounds (782, 514, 52, 60);
+    addCaption ("DRIFT", 728, 412, 60);
+    driftRate->setBounds (726, 424, 52, 58);
+    driftDepth->setBounds (782, 424, 52, 58);
+    addCaption ("VIBRATO", 728, 488, 60);
+    vibRate->setBounds (726, 500, 52, 58);
+    vibDepth->setBounds (782, 500, 52, 58);
+    lfo1Btn.setBounds (726, 574, 52, 24);
+    lfo2Btn.setBounds (782, 574, 52, 24);
 
     sections.push_back ({ { 848, 398, 140, 210 }, "FX" });
     {

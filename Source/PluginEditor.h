@@ -23,8 +23,11 @@ private:
                     const juce::String& tooltip);
     void addCaption (const juce::String& text, int x, int y, int w);
     void layout();
+    void openLfoOverlay (int localSlot);
 
     FogbankProcessor& proc;
+    juce::TextButton lfo1Btn { "LFO 1" }, lfo2Btn { "LFO 2" };
+    std::unique_ptr<juce::Component> lfoOverlay;
     PanelCanvas panels;
     std::vector<Section> sections;
     std::vector<std::unique_ptr<juce::Label>> captions;

@@ -1,6 +1,7 @@
 #include "PresetManager.h"
 #include "../Params.h"
 #include "../Host/HostParams.h"
+#include "../Shared/LfoShaper/LfoEngine.h"
 
 namespace fog
 {
@@ -26,6 +27,16 @@ void PresetManager::resetEngineParams (const juce::String& engineId)
                                         { return paramId.startsWith (prefix); });
 }
 
+void PresetManager::resetEngineShapes (const juce::String& engineId)
+{
+    if (lfoStore == nullptr)
+        return;
+    const auto prefix = prefixFor (engineId);
+    for (int i = 0; i < lfo::LfoShapeStore::numSlots; ++i)
+        if (juce::String (lfo::LfoShapeStore::slotNames[i]).startsWith (prefix))
+            lfoStore->setShape (i, lfo::LfoShape::sine());
+}
+
 void PresetManager::applyPreset (const juce::String& engineId, int indexInEngineList)
 {
     int seen = 0;
@@ -37,6 +48,7 @@ void PresetManager::applyPreset (const juce::String& engineId, int indexInEngine
             continue;
 
         resetEngineParams (engineId);
+        resetEngineShapes (engineId);   // factory presets start from the sine shape
         for (auto& [paramId, value] : preset.values)
         {
             if (auto* param = apvts.getParameter (paramId))
@@ -64,6 +76,13 @@ void PresetManager::saveToFile (const juce::String& engineId, const juce::File& 
                 child->setAttribute ("id", ranged->paramID);
                 child->setAttribute ("value", ranged->convertFrom0to1 (ranged->getValue()));
             }
+
+    if (lfoStore != nullptr)
+        for (int i = 0; i < lfo::LfoShapeStore::numSlots; ++i)
+            if (juce::String (lfo::LfoShapeStore::slotNames[i]).startsWith (prefix))
+                if (auto shapeXml = lfoStore->getShape (i).toTree (lfo::LfoShapeStore::slotNames[i]).createXml())
+                    xml.addChildElement (shapeXml.release());
+
     xml.writeTo (file);
 }
 
@@ -93,6 +112,14 @@ bool PresetManager::loadFromFile (const juce::File& file)
     const auto prefix = prefixFor (engineId);
 
     resetEngineParams (engineId);
+    resetEngineShapes (engineId);
+    if (lfoStore != nullptr)
+        for (auto* shapeXml : xml->getChildWithTagNameIterator ("SHAPE"))
+        {
+            const int slot = lfo::LfoShapeStore::slotIndex (shapeXml->getStringAttribute ("slot"));
+            if (slot >= 0 && juce::String (lfo::LfoShapeStore::slotNames[slot]).startsWith (prefix))
+                lfoStore->setShape (slot, lfo::LfoShape::fromTree (juce::ValueTree::fromXml (*shapeXml)));
+        }
     for (auto* child : xml->getChildWithTagNameIterator ("PARAM"))
     {
         const auto paramId = child->getStringAttribute ("id");

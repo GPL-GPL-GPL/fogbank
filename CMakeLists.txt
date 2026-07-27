@@ -36,7 +36,8 @@ set(FOG_COMMON_SOURCES
     Source/GUI/FogVisualizer.cpp
     Source/Shared/Widgets.cpp
     Source/Host/HostParams.cpp
-    Source/Engines/Undertow/UndertowParams.cpp)
+    Source/Engines/Undertow/UndertowParams.cpp
+    Source/Shared/LfoShaper/LfoEditorComponent.cpp)
 
 target_sources(Fogbank PRIVATE ${FOG_COMMON_SOURCES})
 
