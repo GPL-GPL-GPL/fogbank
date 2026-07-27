@@ -2,11 +2,13 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <vector>
+#include <map>
 
 namespace fog
 {
 struct FactoryPreset
 {
+    const char* engineId;   // "fog" | "bass"
     const char* name;
     // Parameter values in plain (denormalized) units; choice params use the
     // index. Only values differing from the parameter defaults are listed.
@@ -15,25 +17,29 @@ struct FactoryPreset
 
 const std::vector<FactoryPreset>& factoryPresets();
 
-// Message-thread-only preset switching (the audio thread only ever sees the
-// resulting parameter atomics).
+// Engine-scoped preset switching, message thread only. Applying a preset
+// touches ONLY the target engine's parameters (prefix match) — the other
+// engine's dialed-in state and host_engine are never disturbed.
 class PresetManager
 {
 public:
     explicit PresetManager (juce::AudioProcessorValueTreeState& state) : apvts (state) {}
 
-    juce::StringArray getNames() const;
-    int  getCurrentIndex() const { return currentIndex; }
-    void applyPreset (int index);
-    void saveToFile (const juce::File& file) const;
+    juce::StringArray getNamesForEngine (const juce::String& engineId) const;
+    int  getCurrentIndex (const juce::String& engineId) const;
+    void applyPreset (const juce::String& engineId, int indexInEngineList);
+
+    // v3 scoped preset files: <FogPreset engine="..." schemaVersion="3">.
+    // Legacy full-state .fogbank files load as Fogbank presets forever.
+    void saveToFile (const juce::String& engineId, const juce::File& file) const;
     bool loadFromFile (const juce::File& file);
 
 private:
-    void resetAllToDefaults();
-    void setPlain (const char* paramId, float plainValue);
+    static juce::String prefixFor (const juce::String& engineId) { return engineId + "_"; }
+    void resetEngineParams (const juce::String& engineId);
 
     juce::AudioProcessorValueTreeState& apvts;
-    int currentIndex = 0;
+    std::map<juce::String, int> currentIdx;
 };
 
 } // namespace fog

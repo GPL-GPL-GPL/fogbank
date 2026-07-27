@@ -64,6 +64,7 @@ private:
     void selectPreset (int index);
     void styleTabs();
     int  currentEngineIndex() const;
+    juce::String activeEngineId() const { return currentEngineIndex() == 0 ? "fog" : "bass"; }
 
     FogbankProcessor& proc;
     FogLookAndFeel lnf;

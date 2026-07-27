@@ -13,7 +13,7 @@ static bool runCase (FogbankProcessor& proc, int presetIndex, int midiNote,
     constexpr double fs = 48000.0;
     constexpr int block = 64;   // Live-style small buffers
 
-    proc.presets.applyPreset (presetIndex);
+    proc.presets.applyPreset ("fog", presetIndex);
     if (maxHollow)
         if (auto* p = proc.apvts.getParameter (id::macHollow))
             p->setValueNotifyingHost (1.0f);
@@ -71,7 +71,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI juceInit;
 
     FogbankProcessor proc;
-    const auto names = proc.presets.getNames();
+    const auto names = proc.presets.getNamesForEngine ("fog");
     const int notes[] = { 12, 36, 60, 96, 120 };
 
     int failures = 0;

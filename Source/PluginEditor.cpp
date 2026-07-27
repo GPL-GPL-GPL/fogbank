@@ -294,8 +294,6 @@ HostEditor::HostEditor (FogbankProcessor& p)
     fogTab.onClick  = [setEngine] { setEngine (0); };
     bassTab.onClick = [setEngine] { setEngine (1); };
 
-    presetBox.addItemList (proc.presets.getNames(), 1);
-    presetBox.setSelectedId (proc.presets.getCurrentIndex() + 1, juce::dontSendNotification);
     presetBox.setTextWhenNothingSelected ("Presets");
     presetBox.onChange = [this] {
         const int idx = presetBox.getSelectedId() - 1;
@@ -303,15 +301,20 @@ HostEditor::HostEditor (FogbankProcessor& p)
     };
     content.addAndMakeVisible (presetBox);
 
-    prevBtn.onClick = [this] { selectPreset (juce::jmax (0, proc.presets.getCurrentIndex() - 1)); };
-    nextBtn.onClick = [this] { selectPreset (juce::jmin ((int) proc.presets.getNames().size() - 1,
-                                                         proc.presets.getCurrentIndex() + 1)); };
+    prevBtn.onClick = [this] {
+        selectPreset (juce::jmax (0, proc.presets.getCurrentIndex (activeEngineId()) - 1));
+    };
+    nextBtn.onClick = [this] {
+        const int count = proc.presets.getNamesForEngine (activeEngineId()).size();
+        selectPreset (juce::jmin (count - 1, proc.presets.getCurrentIndex (activeEngineId()) + 1));
+    };
     saveBtn.onClick = [this] {
         chooser = std::make_unique<juce::FileChooser> ("Save preset", juce::File(), "*.fogbank");
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& fc) {
                                   if (fc.getResult() != juce::File())
-                                      proc.presets.saveToFile (fc.getResult().withFileExtension ("fogbank"));
+                                      proc.presets.saveToFile (activeEngineId(),
+                                                               fc.getResult().withFileExtension ("fogbank"));
                               });
     };
     loadBtn.onClick = [this] {
@@ -358,6 +361,11 @@ void HostEditor::styleTabs()
 
 void HostEditor::rebuildPanel()
 {
+    // Re-filter the preset browser to the active engine.
+    presetBox.clear (juce::dontSendNotification);
+    presetBox.addItemList (proc.presets.getNamesForEngine (activeEngineId()), 1);
+    presetBox.setSelectedId (proc.presets.getCurrentIndex (activeEngineId()) + 1, juce::dontSendNotification);
+
     enginePanel.reset();
     if (currentEngineIndex() == 0)
     {
@@ -382,7 +390,7 @@ void HostEditor::rebuildPanel()
 
 void HostEditor::selectPreset (int index)
 {
-    proc.presets.applyPreset (index);
+    proc.presets.applyPreset (activeEngineId(), index);
     presetBox.setSelectedId (index + 1, juce::dontSendNotification);
 }
 
