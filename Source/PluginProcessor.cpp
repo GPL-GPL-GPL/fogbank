@@ -10,15 +10,29 @@ FogbankProcessor::FogbankProcessor()
       presets (apvts)
 {
     apvts.state.setProperty ("schemaVersion", host::currentSchemaVersion, nullptr);
-    engineModule.bindParameters (apvts);
+    for (auto* e : engines)
+        e->bindParameters (apvts);
+    engineParam = apvts.getRawParameterValue (host::id::engine);
 }
 
 void FogbankProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    engineModule.prepare (sampleRate, samplesPerBlock);
+    int maxLatency = 0;
+    for (auto* e : engines)
+    {
+        e->prepare (sampleRate, samplesPerBlock);
+        maxLatency = juce::jmax (maxLatency, e->getLatencySamples());
+    }
     renderBuffer.setSize (2, juce::jmax (16, samplesPerBlock));
     chunkMidi.ensureSize (4096);   // oversized-block path must not allocate
-    setLatencySamples (engineModule.getLatencySamples());
+    setLatencySamples (maxLatency);
+
+    fadeOutLen = juce::jmax (16, (int) (0.005 * sampleRate));
+    fadeInLen  = juce::jmax (32, (int) (0.010 * sampleRate));
+    switchState = Switch::stable;
+    activeEngine = engineParam != nullptr
+                       ? juce::jlimit (0, (int) engines.size() - 1, (int) std::lround (engineParam->load()))
+                       : 0;
 }
 
 host::TransportInfo FogbankProcessor::readTransport()
@@ -54,10 +68,35 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     buffer.clear();
 
     const int totalSamples = buffer.getNumSamples();
-    engineModule.beginBlock (readTransport());
+
+    // Resume from bypass with a fade-in on the current selection.
+    if (wasBypassed)
+    {
+        wasBypassed = false;
+        activeEngine = engineParam != nullptr
+                           ? juce::jlimit (0, (int) engines.size() - 1, (int) std::lround (engineParam->load()))
+                           : activeEngine;
+        switchState = Switch::fadeIn;
+        fadeRemaining = fadeInLen;
+    }
+
+    // Engine-switch state machine: selector is read block-quantized, and only
+    // in the stable state — an in-progress transition always completes first.
+    if (switchState == Switch::stable && engineParam != nullptr)
+    {
+        const int desired = juce::jlimit (0, (int) engines.size() - 1,
+                                          (int) std::lround (engineParam->load()));
+        if (desired != activeEngine)
+        {
+            switchState = Switch::fadeOut;
+            fadeRemaining = fadeOutLen;
+        }
+    }
+
+    active().beginBlock (readTransport());
     if (totalSamples == 0)
     {
-        engineModule.processChunk (buffer, midi);   // keep MIDI note state coherent
+        active().processChunk (buffer, midi);   // keep MIDI note state coherent
         return;
     }
 
@@ -73,14 +112,14 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
         if (offset == 0 && len == totalSamples)
         {
-            engineModule.processChunk (chunk, midi);
+            active().processChunk (chunk, midi);
         }
         else
         {
             // Oversized host block: shift this chunk's MIDI into local time.
             chunkMidi.clear();
             chunkMidi.addEvents (midi, offset, len, -offset);
-            engineModule.processChunk (chunk, chunkMidi);
+            active().processChunk (chunk, chunkMidi);
         }
 
         if (buffer.getNumChannels() >= 2)
@@ -96,7 +135,39 @@ void FogbankProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         offset += len;
     }
     midi.clear();
-    wasBypassed = false;
+
+    // Apply the transition fade to the finished block (post everything).
+    if (switchState != Switch::stable)
+    {
+        const bool out = switchState == Switch::fadeOut;
+        for (int i = 0; i < totalSamples; ++i)
+        {
+            const float progress = 1.0f - (float) juce::jmax (0, fadeRemaining - i)
+                                          / (float) (out ? fadeOutLen : fadeInLen);
+            const float g = out ? 1.0f - progress : progress;
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.getWritePointer (ch)[i] *= g;
+        }
+        fadeRemaining -= totalSamples;
+
+        if (fadeRemaining <= 0)
+        {
+            if (out)
+            {
+                active().reset();
+                activeEngine = engineParam != nullptr
+                                   ? juce::jlimit (0, (int) engines.size() - 1,
+                                                   (int) std::lround (engineParam->load()))
+                                   : activeEngine;
+                switchState = Switch::fadeIn;
+                fadeRemaining = fadeInLen;
+            }
+            else
+            {
+                switchState = Switch::stable;
+            }
+        }
+    }
 
     if (buffer.getNumChannels() >= 2)
         scope.push (buffer.getReadPointer (0), buffer.getReadPointer (1), totalSamples);
@@ -108,17 +179,22 @@ void FogbankProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, j
 {
     // A synth has no meaningful passthrough: output silence, drop voices, and
     // clear FX once so un-bypassing doesn't resume stale notes or tails.
+    // Any in-flight engine transition is cancelled.
     buffer.clear();
     if (! wasBypassed)
     {
-        engineModule.reset();
+        for (auto* e : engines)
+            e->reset();
+        switchState = Switch::stable;
         wasBypassed = true;
     }
 }
 
 void FogbankProcessor::reset()
 {
-    engineModule.reset();
+    for (auto* e : engines)
+        e->reset();
+    switchState = Switch::stable;
 }
 
 void FogbankProcessor::getStateInformation (juce::MemoryBlock& destData)

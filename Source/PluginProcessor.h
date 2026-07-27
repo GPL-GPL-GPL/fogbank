@@ -6,6 +6,7 @@
 #include "Presets/PresetManager.h"
 #include "Host/ScopeFifo.h"
 #include "Engines/Fogbank/FogbankEngine.h"
+#include "Engines/Undertow/UndertowEngine.h"
 
 namespace fog
 {
@@ -28,7 +29,13 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return engineModule.getTailSeconds(); }
+    double getTailLengthSeconds() const override
+    {
+        double t = 0.0;
+        for (auto* e : engines)
+            t = juce::jmax (t, e->getTailSeconds());
+        return t;
+    }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -43,10 +50,24 @@ public:
     PresetManager presets;
     ScopeFifo scope;
 
+    host::EngineModule& active() { return *engines[(size_t) activeEngine]; }
+
 private:
     host::TransportInfo readTransport();
 
-    FogbankEngine engineModule;
+    FogbankEngine fogEngine;
+    bass::UndertowEngine bassEngine;
+    std::array<host::EngineModule*, 2> engines { &fogEngine, &bassEngine };
+    int activeEngine = 0;
+
+    // Engine-switch state machine (sample-count fades, block-quantized
+    // selector reads; a transition always completes before re-evaluating).
+    enum class Switch { stable, fadeOut, fadeIn };
+    Switch switchState = Switch::stable;
+    int fadeRemaining = 0;
+    int fadeOutLen = 240, fadeInLen = 480;   // recomputed at prepare (5 ms / 10 ms)
+    std::atomic<float>* engineParam = nullptr;
+
     juce::AudioBuffer<float> renderBuffer;
     juce::MidiBuffer chunkMidi;
     bool wasBypassed = false;
