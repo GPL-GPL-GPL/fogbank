@@ -1,60 +1,18 @@
 #include "PluginEditor.h"
 #include "Params.h"
+#include "Host/HostParams.h"
 
 namespace fog
 {
 static constexpr int designW = 1000, designH = 620;
 
 //==============================================================================
-FogbankEditor::FogbankEditor (FogbankProcessor& p)
-    : AudioProcessorEditor (p), proc (p), visualizer (p)
+FogbankPanel::FogbankPanel (FogbankProcessor& p) : proc (p)
 {
-    setLookAndFeel (&lnf);
-    content.setLookAndFeel (&lnf);
-
-    addAndMakeVisible (content);
-    content.addAndMakeVisible (visualizer);
-    visualizer.setBounds (0, 0, designW, designH);
     panels.sections = &sections;
     panels.setInterceptsMouseClicks (false, false);
-    content.addAndMakeVisible (panels);
+    addAndMakeVisible (panels);
     panels.setBounds (0, 0, designW, designH);
-
-    title.setText ("F O G B A N K", juce::dontSendNotification);
-    title.setFont (juce::Font (juce::FontOptions (22.0f, juce::Font::bold)));
-    title.setColour (juce::Label::textColourId, colours::accent);
-    content.addAndMakeVisible (title);
-
-    presetBox.addItemList (proc.presets.getNames(), 1);
-    presetBox.setSelectedId (proc.presets.getCurrentIndex() + 1, juce::dontSendNotification);
-    presetBox.setTextWhenNothingSelected ("Presets");
-    presetBox.onChange = [this] {
-        const int idx = presetBox.getSelectedId() - 1;
-        if (idx >= 0) selectPreset (idx);
-    };
-    content.addAndMakeVisible (presetBox);
-
-    prevBtn.onClick = [this] { selectPreset (juce::jmax (0, proc.presets.getCurrentIndex() - 1)); };
-    nextBtn.onClick = [this] { selectPreset (juce::jmin ((int) proc.presets.getNames().size() - 1,
-                                                         proc.presets.getCurrentIndex() + 1)); };
-    saveBtn.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Save preset", juce::File(), "*.fogbank");
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                              [this] (const juce::FileChooser& fc) {
-                                  if (fc.getResult() != juce::File())
-                                      proc.presets.saveToFile (fc.getResult().withFileExtension ("fogbank"));
-                              });
-    };
-    loadBtn.onClick = [this] {
-        chooser = std::make_unique<juce::FileChooser> ("Load preset", juce::File(), "*.fogbank");
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [this] (const juce::FileChooser& fc) {
-                                  if (fc.getResult().existsAsFile())
-                                      proc.presets.loadFromFile (fc.getResult());
-                              });
-    };
-    for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &loadBtn })
-        content.addAndMakeVisible (*b);
 
     addChoice (poly, id::poly, "Voices",
         "Maximum simultaneous notes. When exceeded, the quietest already-released voice is stolen first.");
@@ -180,40 +138,24 @@ FogbankEditor::FogbankEditor (FogbankProcessor& p)
     addKnob (revMix, id::revMix, "Mix", "Reverb wet amount (true linear mix, unity gain at 0%).");
 
     layout();
-
-    setResizable (true, true);
-    getConstrainer()->setFixedAspectRatio ((double) designW / designH);
-    setResizeLimits (700, (int) (700.0 * designH / designW), 2000, (int) (2000.0 * designH / designW));
     setSize (designW, designH);
 }
 
-FogbankEditor::~FogbankEditor()
-{
-    content.setLookAndFeel (nullptr);
-    setLookAndFeel (nullptr);
-}
-
-void FogbankEditor::selectPreset (int index)
-{
-    proc.presets.applyPreset (index);
-    presetBox.setSelectedId (index + 1, juce::dontSendNotification);
-}
-
-void FogbankEditor::addKnob (std::unique_ptr<Knob>& slot, const char* paramId,
-                             const juce::String& name, const juce::String& tooltip, bool macro)
+void FogbankPanel::addKnob (std::unique_ptr<Knob>& slot, const char* paramId,
+                            const juce::String& name, const juce::String& tooltip, bool macro)
 {
     slot = std::make_unique<Knob> (proc.apvts, paramId, name, tooltip, macro);
-    content.addAndMakeVisible (*slot);
+    addAndMakeVisible (*slot);
 }
 
-void FogbankEditor::addChoice (std::unique_ptr<Choice>& slot, const char* paramId,
-                               const juce::String& name, const juce::String& tooltip)
+void FogbankPanel::addChoice (std::unique_ptr<Choice>& slot, const char* paramId,
+                              const juce::String& name, const juce::String& tooltip)
 {
     slot = std::make_unique<Choice> (proc.apvts, paramId, name, tooltip);
-    content.addAndMakeVisible (*slot);
+    addAndMakeVisible (*slot);
 }
 
-void FogbankEditor::addCaption (const juce::String& text, int x, int y, int w)
+void FogbankPanel::addCaption (const juce::String& text, int x, int y, int w)
 {
     auto label = std::make_unique<juce::Label>();
     label->setText (text, juce::dontSendNotification);
@@ -222,28 +164,20 @@ void FogbankEditor::addCaption (const juce::String& text, int x, int y, int w)
     label->setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
     label->setInterceptsMouseClicks (false, false);
     label->setBounds (x, y, w, 12);
-    content.addAndMakeVisible (*label);
+    addAndMakeVisible (*label);
     captions.push_back (std::move (label));
 }
 
-void FogbankEditor::layout()
+void FogbankPanel::layout()
 {
     sections.clear();
 
-    // ---- header ----
-    title.setBounds (20, 8, 240, 36);
-    presetBox.setBounds (300, 12, 210, 28);
-    prevBtn.setBounds (514, 12, 28, 28);
-    nextBtn.setBounds (544, 12, 28, 28);
-    saveBtn.setBounds (580, 12, 52, 28);
-    loadBtn.setBounds (636, 12, 52, 28);
     poly->setBounds (896, 4, 92, 44);
 
     // ---- macro hero row ----
     sections.push_back ({ { 12, 52, 976, 140 }, "" });
     {
         const int cell = 976 / 6;
-        const char* dummy = nullptr; juce::ignoreUnused (dummy);
         Knob* macros[] = { macHollow.get(), macBloom.get(), macSpread.get(),
                            macDrift.get(), macAir.get(), macSag.get() };
         for (int i = 0; i < 6; ++i)
@@ -314,7 +248,6 @@ void FogbankEditor::layout()
 
     sections.push_back ({ { 848, 398, 140, 210 }, "FX" });
     {
-        // Row 1: bus controls. Row 2: chorus. Row 3: reverb.
         Knob* row1[] = { drive.get(), width.get(), outGain.get() };
         Knob* row2[] = { choRate.get(), choDepth.get(), choMix.get() };
         Knob* row3[] = { revSize.get(), revDamp.get(), revMix.get() };
@@ -329,13 +262,144 @@ void FogbankEditor::layout()
     }
 }
 
-void FogbankEditor::paint (juce::Graphics&) {}
+//==============================================================================
+HostEditor::HostEditor (FogbankProcessor& p)
+    : AudioProcessorEditor (p), proc (p), visualizer (p)
+{
+    setLookAndFeel (&lnf);
+    content.setLookAndFeel (&lnf);
 
-void FogbankEditor::resized()
+    addAndMakeVisible (content);
+    content.addAndMakeVisible (visualizer);
+    visualizer.setBounds (0, 0, designW, designH);
+
+    wordmark.setText ("B O X W O R K S", juce::dontSendNotification);
+    wordmark.setFont (juce::Font (juce::FontOptions (17.0f, juce::Font::bold)));
+    wordmark.setColour (juce::Label::textColourId, colours::text);
+    content.addAndMakeVisible (wordmark);
+
+    for (auto* tab : { &fogTab, &bassTab })
+    {
+        tab->setClickingTogglesState (false);
+        content.addAndMakeVisible (*tab);
+    }
+    auto setEngine = [this] (int idx) {
+        if (auto* eng = proc.apvts.getParameter (host::id::engine))
+        {
+            eng->beginChangeGesture();
+            eng->setValueNotifyingHost (eng->convertTo0to1 ((float) idx));
+            eng->endChangeGesture();
+        }
+    };
+    fogTab.onClick  = [setEngine] { setEngine (0); };
+    bassTab.onClick = [setEngine] { setEngine (1); };
+
+    presetBox.addItemList (proc.presets.getNames(), 1);
+    presetBox.setSelectedId (proc.presets.getCurrentIndex() + 1, juce::dontSendNotification);
+    presetBox.setTextWhenNothingSelected ("Presets");
+    presetBox.onChange = [this] {
+        const int idx = presetBox.getSelectedId() - 1;
+        if (idx >= 0) selectPreset (idx);
+    };
+    content.addAndMakeVisible (presetBox);
+
+    prevBtn.onClick = [this] { selectPreset (juce::jmax (0, proc.presets.getCurrentIndex() - 1)); };
+    nextBtn.onClick = [this] { selectPreset (juce::jmin ((int) proc.presets.getNames().size() - 1,
+                                                         proc.presets.getCurrentIndex() + 1)); };
+    saveBtn.onClick = [this] {
+        chooser = std::make_unique<juce::FileChooser> ("Save preset", juce::File(), "*.fogbank");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc) {
+                                  if (fc.getResult() != juce::File())
+                                      proc.presets.saveToFile (fc.getResult().withFileExtension ("fogbank"));
+                              });
+    };
+    loadBtn.onClick = [this] {
+        chooser = std::make_unique<juce::FileChooser> ("Load preset", juce::File(), "*.fogbank");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc) {
+                                  if (fc.getResult().existsAsFile())
+                                      proc.presets.loadFromFile (fc.getResult());
+                              });
+    };
+    for (auto* b : { &prevBtn, &nextBtn, &saveBtn, &loadBtn })
+        content.addAndMakeVisible (*b);
+
+    proc.apvts.addParameterListener (host::id::engine, this);
+    rebuildPanel();
+
+    setResizable (true, true);
+    getConstrainer()->setFixedAspectRatio ((double) designW / designH);
+    setResizeLimits (700, (int) (700.0 * designH / designW), 2000, (int) (2000.0 * designH / designW));
+    setSize (designW, designH);
+}
+
+HostEditor::~HostEditor()
+{
+    proc.apvts.removeParameterListener (host::id::engine, this);
+    content.setLookAndFeel (nullptr);
+    setLookAndFeel (nullptr);
+}
+
+int HostEditor::currentEngineIndex() const
+{
+    if (auto* raw = proc.apvts.getRawParameterValue (host::id::engine))
+        return (int) std::lround (raw->load());
+    return 0;
+}
+
+void HostEditor::styleTabs()
+{
+    const int idx = currentEngineIndex();
+    const auto active = idx == 0 ? colours::accent : juce::Colour (0xff6fe3c0);
+    fogTab.setColour (juce::TextButton::textColourOffId, idx == 0 ? active : colours::textDim);
+    bassTab.setColour (juce::TextButton::textColourOffId, idx == 1 ? active : colours::textDim);
+}
+
+void HostEditor::rebuildPanel()
+{
+    enginePanel.reset();
+    if (currentEngineIndex() == 0)
+    {
+        enginePanel = std::make_unique<FogbankPanel> (proc);
+    }
+    else
+    {
+        // Undertow panel arrives with the engine; placeholder for now.
+        auto placeholder = std::make_unique<juce::Label>();
+        placeholder->setText ("U N D E R T O W", juce::dontSendNotification);
+        placeholder->setJustificationType (juce::Justification::centred);
+        placeholder->setColour (juce::Label::textColourId, juce::Colour (0xff6fe3c0));
+        placeholder->setFont (juce::Font (juce::FontOptions (28.0f, juce::Font::bold)));
+        enginePanel = std::move (placeholder);
+    }
+    enginePanel->setBounds (0, 0, designW, designH);
+    content.addAndMakeVisible (*enginePanel);
+    enginePanel->toBack();
+    visualizer.toBack();
+    styleTabs();
+}
+
+void HostEditor::selectPreset (int index)
+{
+    proc.presets.applyPreset (index);
+    presetBox.setSelectedId (index + 1, juce::dontSendNotification);
+}
+
+void HostEditor::resized()
 {
     const float scale = (float) getWidth() / (float) designW;
     content.setTransform (juce::AffineTransform::scale (scale));
     content.setBounds (0, 0, designW, designH);
+
+    wordmark.setBounds (16, 8, 150, 36);
+    fogTab.setBounds (172, 12, 88, 28);
+    bassTab.setBounds (264, 12, 98, 28);
+    presetBox.setBounds (388, 12, 196, 28);
+    prevBtn.setBounds (588, 12, 28, 28);
+    nextBtn.setBounds (618, 12, 28, 28);
+    saveBtn.setBounds (652, 12, 52, 28);
+    loadBtn.setBounds (708, 12, 52, 28);
 }
 
 } // namespace fog

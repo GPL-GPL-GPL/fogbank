@@ -8,17 +8,15 @@
 
 namespace fog
 {
-class FogbankEditor : public juce::AudioProcessorEditor
+// The Fogbank engine's control surface. Spans the full 1000x620 design
+// surface; the host header occupies y < 52 and the panel places nothing there
+// except its own top-right Voices selector.
+class FogbankPanel : public juce::Component
 {
 public:
-    explicit FogbankEditor (FogbankProcessor&);
-    ~FogbankEditor() override;
-
-    void paint (juce::Graphics&) override;
-    void resized() override;
+    explicit FogbankPanel (FogbankProcessor&);
 
 private:
-
     void addKnob (std::unique_ptr<Knob>& slot, const char* paramId, const juce::String& name,
                   const juce::String& tooltip, bool macro = false);
     void addChoice (std::unique_ptr<Choice>& slot, const char* paramId, const juce::String& name,
@@ -27,45 +25,60 @@ private:
     void layout();
 
     FogbankProcessor& proc;
-    FogLookAndFeel lnf;
-
-    juce::Component content;            // fixed 1000x620 design surface, scaled on resize
-    FogVisualizer visualizer;
     PanelCanvas panels;
     std::vector<Section> sections;
     std::vector<std::unique_ptr<juce::Label>> captions;
-    juce::TooltipWindow tooltipWindow { this, 400 };
 
-    // Header
-    juce::Label title;
-    juce::ComboBox presetBox;
-    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Save" }, loadBtn { "Load" };
     std::unique_ptr<Choice> poly;
-    std::unique_ptr<juce::FileChooser> chooser;
-
-    // Macros
     std::unique_ptr<Knob> macHollow, macBloom, macSpread, macDrift, macAir, macSag;
-    // Oscillators
     std::unique_ptr<Knob> aWave, aFine, aLevel, bWave, bFine, bLevel, cWave, cFine, cLevel, noise;
     std::unique_ptr<Choice> aRatio, bRatio, cRatio;
-    // Unison
     std::unique_ptr<Choice> uniCount;
     std::unique_ptr<Knob> uniDetune, uniSpread, glide;
-    // Comb
     std::unique_ptr<Knob> comb1Fb, comb2Fb, combDamp, combTrack, combMix;
     std::unique_ptr<Choice> comb1Ratio, comb2Ratio, combRoute;
-    // Filter
     std::unique_ptr<Knob> cutoff, reso, fltTrack, fltEnv;
-    // Envelopes
     std::unique_ptr<Knob> ampA, ampD, ampS, ampR, modA, modD, modS, modR, penvAmt, penvTime;
-    // LFOs
     std::unique_ptr<Knob> driftRate, driftDepth, vibRate, vibDepth;
-    // FX
     std::unique_ptr<Knob> drive, choRate, choDepth, choMix, width, revSize, revDamp, revMix, outGain;
 
-    void selectPreset (int index);
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FogbankPanel)
+};
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FogbankEditor)
+// Host shell: wordmark, engine tabs, preset browser; swaps engine panels.
+class HostEditor : public juce::AudioProcessorEditor,
+                   private juce::AudioProcessorValueTreeState::Listener,
+                   private juce::AsyncUpdater
+{
+public:
+    explicit HostEditor (FogbankProcessor&);
+    ~HostEditor() override;
+
+    void paint (juce::Graphics&) override {}
+    void resized() override;
+
+private:
+    void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
+    void handleAsyncUpdate() override { rebuildPanel(); }
+    void rebuildPanel();
+    void selectPreset (int index);
+    void styleTabs();
+    int  currentEngineIndex() const;
+
+    FogbankProcessor& proc;
+    FogLookAndFeel lnf;
+
+    juce::Component content;            // fixed 1000x620, transform-scaled
+    FogVisualizer visualizer;
+    juce::Label wordmark;
+    juce::TextButton fogTab { "FOGBANK" }, bassTab { "UNDERTOW" };
+    juce::ComboBox presetBox;
+    juce::TextButton prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Save" }, loadBtn { "Load" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<juce::Component> enginePanel;
+    juce::TooltipWindow tooltipWindow { this, 400 };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HostEditor)
 };
 
 } // namespace fog

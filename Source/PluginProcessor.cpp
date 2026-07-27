@@ -137,7 +137,7 @@ void FogbankProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessorEditor* FogbankProcessor::createEditor()
 {
-    return new FogbankEditor (*this);
+    return new HostEditor (*this);
 }
 
 } // namespace fog
