@@ -52,6 +52,7 @@ public:
     lfo::LfoShapeStore lfoStore;
 
     FogbankEngine& fogbank() { return fogEngine; }
+    bass::UndertowEngine& undertow() { return bassEngine; }
 
     host::EngineModule& active() { return *engines[(size_t) activeEngine]; }
 

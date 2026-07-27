@@ -11,6 +11,7 @@ FogbankProcessor::FogbankProcessor()
 {
     apvts.state.setProperty ("schemaVersion", host::currentSchemaVersion, nullptr);
     fogEngine.attachLfoStore (lfoStore);
+    bassEngine.attachLfoStore (lfoStore);
     for (auto* e : engines)
         e->bindParameters (apvts);
     engineParam = apvts.getRawParameterValue (host::id::engine);

@@ -2,6 +2,7 @@
 #include "Params.h"
 #include "Host/HostParams.h"
 #include "Shared/LfoShaper/LfoEditorComponent.h"
+#include "Engines/Undertow/UndertowPanel.h"
 
 namespace fog
 {
@@ -494,13 +495,7 @@ void HostEditor::rebuildPanel()
     }
     else
     {
-        // Undertow panel arrives with the engine; placeholder for now.
-        auto placeholder = std::make_unique<juce::Label>();
-        placeholder->setText ("U N D E R T O W", juce::dontSendNotification);
-        placeholder->setJustificationType (juce::Justification::centred);
-        placeholder->setColour (juce::Label::textColourId, juce::Colour (0xff6fe3c0));
-        placeholder->setFont (juce::Font (juce::FontOptions (28.0f, juce::Font::bold)));
-        enginePanel = std::move (placeholder);
+        enginePanel = std::make_unique<bass::UndertowPanel> (proc);
     }
     enginePanel->setBounds (0, 0, designW, designH);
     content.addAndMakeVisible (*enginePanel);

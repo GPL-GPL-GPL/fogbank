@@ -37,6 +37,12 @@ set(FOG_COMMON_SOURCES
     Source/Shared/Widgets.cpp
     Source/Host/HostParams.cpp
     Source/Engines/Undertow/UndertowParams.cpp
+    Source/Engines/Undertow/UndertowEngine.cpp
+    Source/Engines/Undertow/UndertowPanel.cpp
+    Source/Engines/Undertow/Engine/WavetableBank.cpp
+    Source/Engines/Undertow/Engine/BassVoice.cpp
+    Source/Engines/Undertow/FX/StereoDelay.cpp
+    Source/Engines/Undertow/FX/BassFXChain.cpp
     Source/Shared/LfoShaper/LfoEditorComponent.cpp)
 
 target_sources(Fogbank PRIVATE ${FOG_COMMON_SOURCES})

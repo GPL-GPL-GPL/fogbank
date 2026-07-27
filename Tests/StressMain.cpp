@@ -7,16 +7,34 @@
 
 using namespace fog;
 
-static bool runCase (FogbankProcessor& proc, int presetIndex, int midiNote,
-                     bool maxHollow, juce::String& failure)
+static bool runCase (FogbankProcessor& proc, const juce::String& engineId, int presetIndex,
+                     int midiNote, bool extreme, juce::String& failure)
 {
     constexpr double fs = 48000.0;
     constexpr int block = 64;   // Live-style small buffers
 
-    proc.presets.applyPreset ("fog", presetIndex);
-    if (maxHollow)
-        if (auto* p = proc.apvts.getParameter (id::macHollow))
-            p->setValueNotifyingHost (1.0f);
+    proc.presets.applyPreset (engineId, presetIndex);
+
+    // Select the engine under test before prepareToPlay (block-quantized
+    // selector; prepare latches it directly).
+    if (auto* eng = proc.apvts.getParameter ("host_engine"))
+        eng->setValueNotifyingHost (engineId == "bass" ? 1.0f : 0.0f);
+
+    if (extreme)
+    {
+        auto setMax = [&] (const char* macroId)
+        {
+            if (auto* p = proc.apvts.getParameter (macroId))
+                p->setValueNotifyingHost (1.0f);
+        };
+        if (engineId == "fog")
+            setMax (id::macHollow);
+        else
+        {
+            setMax (bass::id::macWeight);
+            setMax (bass::id::macCrunch);
+        }
+    }
 
     proc.prepareToPlay (fs, block);
 
@@ -63,6 +81,11 @@ static bool runCase (FogbankProcessor& proc, int presetIndex, int midiNote,
         failure = "peak " + juce::String (peak, 3) + " exceeds limiter ceiling";
         return false;
     }
+    if (midiNote == 36 && peak < 1.0e-4f)   // a silent engine must not pass
+    {
+        failure = "engine produced silence at C2";
+        return false;
+    }
     return true;
 }
 
@@ -107,7 +130,7 @@ static bool runSwitchCases (juce::String& failure)
     }
     if (buffer.getMagnitude (0, block) > 1.0e-6f)
     {
-        failure = "old engine still audible after switch to silent stub";
+        failure = "still audible after switch (Undertow was sent no notes)";
         return false;
     }
 
@@ -135,22 +158,25 @@ int main()
     juce::ScopedJuceInitialiser_GUI juceInit;
 
     FogbankProcessor proc;
-    const auto names = proc.presets.getNamesForEngine ("fog");
     const int notes[] = { 12, 36, 60, 96, 120 };
 
     int failures = 0;
-    for (int p = 0; p < names.size(); ++p)
-        for (const int note : notes)
-            for (const bool hollow : { false, true })
-            {
-                juce::String why;
-                if (! runCase (proc, p, note, hollow, why))
+    for (const char* engineId : { "fog", "bass" })
+    {
+        const auto names = proc.presets.getNamesForEngine (engineId);
+        for (int p = 0; p < names.size(); ++p)
+            for (const int note : notes)
+                for (const bool extreme : { false, true })
                 {
-                    ++failures;
-                    std::cout << "FAIL  " << names[p] << "  note " << note
-                              << (hollow ? "  HOLLOW=1  " : "  ") << why << "\n";
+                    juce::String why;
+                    if (! runCase (proc, engineId, p, note, extreme, why))
+                    {
+                        ++failures;
+                        std::cout << "FAIL  [" << engineId << "] " << names[p] << "  note " << note
+                                  << (extreme ? "  MACROS=1  " : "  ") << why << "\n";
+                    }
                 }
-            }
+    }
 
     {
         juce::String why;
